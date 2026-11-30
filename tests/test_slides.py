@@ -70,7 +70,8 @@ def test_site_relatorio_e_worker_ligados():
     js = open(os.path.join(RAIZ, "faturamento", "assets", "relatorio.js"), encoding="utf-8").read()
     wk = open(os.path.join(RAIZ, "analisador.worker.js"), encoding="utf-8").read()
     ex = open(os.path.join(RAIZ, "executor_web.py"), encoding="utf-8").read()
-    assert 'data-slides="com"' in idx and 'data-slides="sem-div"' in idx and "window.baixarSlidesSite" in idx
+    assert 'data-slides="1"' in idx and "window.baixarSlidesSite" in idx and "w.gerarSlides(true)" in idx   # só sem divergentes
+    assert 'data-slides="com"' not in idx and "garantia sem divergentes" not in idx
     assert "async function slidesSpec(semDiv)" in js and "async function gerarSlides(semDiv)" in js
     assert '"faturamento/slides.py"' in wk and '"faturamento/assets/modelo_slides.pptx"' in wk and "faseSlides" in wk
     assert "python_pptx-1.0.2-py3-none-any.whl" in wk and os.path.exists(os.path.join(RAIZ, "lib", "python_pptx-1.0.2-py3-none-any.whl"))

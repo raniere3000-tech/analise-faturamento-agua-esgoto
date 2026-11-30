@@ -476,7 +476,7 @@ body.sem-pasta #btnPasta, body.sem-pasta #btnLimparCache { display: none; }
 <header class="top">
   <div class="top-linha">
     <div>
-      <div class="eyebrow">Águas do Rio • Relatório Executivo <span class="versao-nuvem"><span class="versao" id="versao">v188</span><button type="button" class="nuvem nuvem-erro" id="nuvem" title="Sem pasta conectada: as alterações ficam só neste navegador" aria-label="Situação do salvamento na nuvem"></button><span class="nuvem-msg" id="nuvemMsg" role="status" aria-live="polite"></span></span></div>
+      <div class="eyebrow">Águas do Rio • Relatório Executivo <span class="versao-nuvem"><span class="versao" id="versao">v189</span><button type="button" class="nuvem nuvem-erro" id="nuvem" title="Sem pasta conectada: as alterações ficam só neste navegador" aria-label="Situação do salvamento na nuvem"></button><span class="nuvem-msg" id="nuvemMsg" role="status" aria-live="polite"></span></span></div>
       <h1 id="titulo">Análise de Faturamento — Água e Esgoto</h1>
     </div>
     <div class="filtros" id="filtros">
@@ -555,8 +555,7 @@ body.sem-pasta #btnPasta, body.sem-pasta #btnLimparCache { display: none; }
       </span></span>
     <span class="menu-pdf" id="menuPrintWrap"><button type="button" class="btn-top" id="btnPrint" hidden aria-haspopup="true" aria-expanded="false" aria-controls="menuPrint" title="Imagem em alta resolução de um quadro do painel, para colar na apresentação">🖼 Prints ▾</button>
       <span class="menu-pdf-lista" id="menuPrint" role="menu" hidden>
-        <button type="button" role="menuitem" data-slides="com">📊 Slides da apresentação (PowerPoint)<small>DRE, Análise de Garantia, Andamento do mês (R$ e eventos) e Indiretas + Plano, com tabelas editáveis no modelo da apresentação</small></button>
-        <button type="button" role="menuitem" data-slides="sem-div">📊 Slides — garantia sem divergentes<small>Os mesmos slides, sem a linha dos divergentes na Análise de Garantia</small></button>
+        <button type="button" role="menuitem" data-slides="1">📊 Slides da apresentação (PowerPoint)<small>DRE, Análise de Garantia, Andamento do mês (R$ e eventos) e Indiretas + Plano, com tabelas editáveis no modelo da apresentação</small></button>
         <button type="button" role="menuitem" data-print="dre">DRE<small>Realizado + Forecast, sem a coluna Forecast</small></button>
         <button type="button" role="menuitem" data-print="garantia">Análise de Garantia<small>Totais, resumo e garantia por grupo, com a linha dos divergentes</small></button>
         <button type="button" role="menuitem" data-print="garantia-sem-div">Análise de Garantia — sem divergentes<small>O mesmo quadro, sem a linha dos divergentes (perda por não seguir o solicitado)</small></button>
@@ -691,7 +690,7 @@ body.sem-pasta #btnPasta, body.sem-pasta #btnLimparCache { display: none; }
 <script src="faturamento/assets/tarifa.js"></script>
 <script>
 (() => {
-  const VERSAO_SITE = "v188-20261130"; // muda a cada alteração: o selo do cabeçalho é derivado daqui
+  const VERSAO_SITE = "v189-20261130"; // muda a cada alteração: o selo do cabeçalho é derivado daqui
   try { document.getElementById("versao").textContent = VERSAO_SITE.split("-")[0]; } catch (e) {}
   const EXTENSOES = [".csv", ".xlsx", ".xls"];
   const SAIDAS = {
@@ -1931,7 +1930,7 @@ body.sem-pasta #btnPasta, body.sem-pasta #btnLimparCache { display: none; }
     fechaMenuPrint();
     const w = janela();
     if (!w.gerarSlides) { alert("Este relatório foi gerado por uma versão anterior do painel: atualize a análise para ter os slides."); return; }
-    w.gerarSlides(b.dataset.slides === "sem-div");
+    w.gerarSlides(true);                                          // a Análise de Garantia vai sem a linha dos divergentes
   }));
   menuPrint.querySelectorAll("button[data-print]").forEach((b) => b.addEventListener("click", () => {
     fechaMenuPrint();
