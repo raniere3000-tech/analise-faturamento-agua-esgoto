@@ -5128,3 +5128,140 @@ function ritmoDesenhar(card) {
 document.addEventListener('DOMContentLoaded', () => document.querySelectorAll('.ritmo-card[data-ritmo]').forEach(ritmoDesenhar));
 // forecast editado (aqui, na aba Forecast ou pela pasta compartilhada): o quadro refaz as contas
 document.addEventListener('forecast-recalculado', () => document.querySelectorAll('.ritmo-card[data-ritmo]').forEach(ritmoDesenhar));
+
+// ===== Slides da apresentação (PowerPoint com tabelas editáveis, no modelo da apresentação de resultados) =====
+// Cada tabela é lida da tela célula a célula (texto, negrito, alinhamento e a cor de situação) e vai para o site, que monta o
+// .pptx com o python-pptx: DRE, Análise de Garantia, Andamento do mês (R$ e eventos) e Indiretas + Plano de ação.
+const SL_COR = { c2560c: 'C2560C', '9c0006': '9C0006', '166534': '166534', '15803d': '166534', '1f8a70': '166534', '9a3412': '9A3412',
+                 e8710a: 'C2560C', c2410c: 'C2560C', b42318: '9C0006' };
+const SL_FUNDO = { ffc7ce: ['FFC7CE', '9C0006'], dcfce7: ['DCFCE7', '166534'], ffedd5: ['FFEDD5', '9A3412'], ffe4d5: ['FFC7CE', '9C0006'] };
+function slHex(cor) {
+    const m = String(cor || '').match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?/);
+    if (!m || (m[4] !== undefined && +m[4] === 0)) return null;
+    return [m[1], m[2], m[3]].map((v) => (+v).toString(16).padStart(2, '0')).join('');
+}
+function slTexto(el) {
+    const c = el.cloneNode(true);
+    c.querySelectorAll('br').forEach((b) => b.replaceWith('\n'));
+    c.querySelectorAll('button, .btn-prev-linha, script').forEach((b) => b.remove());
+    return c.textContent.split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter((l, i, a) => l || a.length === 1).join('\n');
+}
+function slCelula(td) {
+    const st = getComputedStyle(td);
+    const t = slTexto(td), al = /right|end/.test(st.textAlign) ? 'r' : /center/.test(st.textAlign) ? 'c' : 'l';
+    const unico = td.children.length === 1 && td.children[0].textContent.trim() === td.textContent.trim() ? td.children[0] : null;
+    const pesado = (el) => parseInt(getComputedStyle(el).fontWeight, 10) >= 600;
+    const cel = { t, al, b: pesado(td) || (!!unico && pesado(unico)) };
+    const pilula = td.querySelector('.ritmo-pct, .gar-sit');
+    const fundo = slHex((pilula && pilula.textContent.trim() === t ? getComputedStyle(pilula) : st).backgroundColor);
+    if (fundo && SL_FUNDO[fundo]) { cel.fundo = SL_FUNDO[fundo][0]; cel.cor = SL_FUNDO[fundo][1]; return cel; }
+    const cor = slHex(getComputedStyle(unico || td).color);
+    if (cor && SL_COR[cor]) cel.cor = SL_COR[cor];
+    return cel;
+}
+// tabela → {linhas: [{tipo: cab|corpo|forte|total|principal, cels: [{t, al, b, cor, fundo, cs}]}]}
+// opcoes.tipoLinha(tr, i, ultima) devolve o tipo da linha do corpo; colunas e linhas escondidas não entram
+function slTabela(tab, opcoes = {}) {
+    if (!tab) return null;
+    const vis = (el) => getComputedStyle(el).display !== 'none' && !el.hidden;
+    const linhas = [];
+    const corpo = Array.from(tab.querySelectorAll('tbody tr')).filter((tr) => vis(tr) && !tr.classList.contains('dre-vazia') && !tr.classList.contains('prev-oculta'));
+    Array.from(tab.querySelectorAll('thead tr')).filter(vis).forEach((tr) => {
+        const cels = Array.from(tr.cells).filter(vis).map((th) => ({ ...slCelula(th), b: true, cs: th.colSpan > 1 ? th.colSpan : undefined }));
+        if (cels.length) linhas.push({ tipo: 'cab', cels });
+    });
+    corpo.forEach((tr, i) => {
+        const cels = Array.from(tr.cells).filter(vis).map((td) => ({ ...slCelula(td), cs: td.colSpan > 1 ? td.colSpan : undefined }));
+        if (!cels.length || (cels.length === 1 && !cels[0].t)) return;
+        const tipo = opcoes.tipoLinha ? opcoes.tipoLinha(tr, i, i === corpo.length - 1) : 'corpo';
+        // nas linhas fortes / total, o negrito da linha vale para todas as células
+        linhas.push({ tipo, cels });
+    });
+    return { linhas };
+}
+const slForte = (tr) => tr.classList.contains('dre-forte') || tr.classList.contains('linha-total') || tr.classList.contains('linha-media');
+async function slidesSpec(semDiv) {
+    const sup = ESTADO.sup, mes = ESTADO.mes;
+    const nomeMes = ((document.querySelector('#selMes option[value="' + mes + '"]') || {}).textContent || mes || '').trim();
+    const supNome = supDoPainel() === 'LESTE' ? 'Leste' : 'Interior';
+    const bloco = document.querySelector(`#view-indiretas .sup-bloco[data-sup="${sup}"][data-mes="${mes}"]`);
+    const card = bloco && bloco.querySelector('.ritmo-card');
+    let D = null; try { D = card ? JSON.parse(card.dataset.ritmo) : null; } catch (e) { D = null; }
+    const corte = D && D.corte ? D.corte.split('-').reverse().join('/') : new Date(Date.now() - 864e5).toLocaleDateString('pt-BR');
+    const tab = (t, fonte, cabFonte, tipoLinha, extra) => {
+        const r = slTabela(t, { tipoLinha }); return r && r.linhas.length > 1 ? { tipo: 'tabela', fonte, cab_fonte: cabFonte, ...r, ...(extra || {}) } : null;
+    };
+    const slides = [];
+    // 1. DRE: a tabela do Forecast sem a coluna Forecast, com o quadro de texto do modelo à direita
+    const tDre = document.querySelector(`#view-forecast .prev-bloco[data-sup="${sup}"] table.tabela-previsao`);
+    if (tDre) {
+        const tinha = tDre.classList.contains('prev-sem-forecast'); tDre.classList.add('prev-sem-forecast');
+        const t = tab(tDre, 8.5, 8, (tr) => (slForte(tr) ? 'forte' : 'corpo'));
+        if (!tinha) tDre.classList.remove('prev-sem-forecast');
+        if (t) slides.push({ titulo: 'DRE', largura: 7.55, texto_dre: true, itens: [t] });
+    }
+    // 2. Análise de Garantia: os cartões, o Resumo e o quadro por grupo (como o print, sem vazamento, vistoria e sem retorno)
+    try {
+        const [g] = await printItens(semDiv ? 'garantia-sem-div' : 'garantia');
+        if (g) {
+            const tmp = document.createElement('div'); tmp.style.cssText = 'position:absolute; left:-20000px; top:0; width:1400px;';
+            tmp.appendChild(g); document.body.appendChild(tmp);
+            const itens = [];
+            const kpis = Array.from(g.querySelectorAll('.gar-kpi')).map((k) => ({ rot: (k.querySelector('span') || {}).textContent || '',
+                val: (k.querySelector('b') || {}).textContent || '', nota: (k.querySelector('small') || {}).textContent || '' }));
+            if (kpis.length) itens.push({ tipo: 'kpis', cards: kpis });
+            Array.from(g.querySelectorAll('table')).forEach((t, i) => {
+                if (i) {
+                    let h = t.closest('.tabela-wrap') || t; h = h.previousElementSibling;
+                    while (h && !/^H\d$/.test(h.tagName) && !h.classList.contains('gar-sub-tit')) h = h.previousElementSibling;
+                    itens.push({ tipo: 'sub', t: h ? h.textContent.trim() : 'Por grupo' });
+                }
+                const x = tab(t, i ? 9.5 : 10.5, i ? 9.5 : 10.5, (tr, j, ultima) => (ultima && /total/i.test(tr.cells[0] ? tr.cells[0].textContent : '') ? (i ? 'total' : 'principal') : slForte(tr) ? 'forte' : 'corpo'));
+                if (x) itens.push(x);
+            });
+            tmp.remove();
+            if (itens.length) slides.push({ titulo: 'Análise de Garantia', itens });
+        }
+    } catch (e) { console.warn('Slides: garantia indisponível', e); }
+    // 3 e 4. Andamento do mês (R$ e eventos): faixa dos dias úteis e a tabela, como está na tela (com ou sem o forecast)
+    if (card) {
+        const dias = Array.from(card.querySelectorAll('.ritmo-dias i')).map((d, i) => ({ n: i + 1, passou: d.classList.contains('ritmo-passou') }));
+        const res = card.querySelector('.ritmo-resumo'), txt = res ? res.textContent.replace(/\s+/g, ' ').trim() : '';
+        const m = txt.match(/^(\S+)(.*)$/), partes = m ? [[m[1], true, '1A2740'], [m[2], false, '176B9C']] : [[txt, false, '176B9C']];
+        [['.ritmo-fin', 'Realizado × esperado no dia útil'], ['.ritmo-ev', 'Eventos faturados — realizado × esperado no dia útil']].forEach(([sel, sub]) => {
+            const t = tab(card.querySelector(sel + ' table'), 10.5, 10, (tr, j, ultima) => (ultima ? 'total' : slForte(tr) ? 'forte' : 'corpo'));
+            if (t) slides.push({ titulo: 'Faturamento Indireto — Andamento do Mês', itens: [
+                { tipo: 'sub', t: `${sub} — ${nomeMes}`, cor: '394D73' }, { tipo: 'dias', dias, texto_partes: partes }, t] });
+        });
+    }
+    // 5. Indiretas (R$, sem a coluna Forecast) e o plano de ação do mês
+    const tInd = bloco && bloco.querySelector('table.tabela-previsao');
+    if (tInd) {
+        const tinha = tInd.classList.contains('prev-sem-forecast'); tInd.classList.add('prev-sem-forecast');
+        const itens = [tab(tInd, 9.5, 9, (tr, j, ultima) => (ultima ? 'total' : slForte(tr) ? 'forte' : 'corpo'))].filter(Boolean);
+        if (!tinha) tInd.classList.remove('prev-sem-forecast');
+        const plano = document.querySelector('#plano-card.tem-dados #planoTabela');
+        const tp = plano && tab(plano, 8, 8);
+        if (tp) {
+            // como no modelo: projeto em negrito no centro, textos longos (onde, como) à esquerda
+            tp.linhas.forEach((l) => { if (l.tipo === 'cab') return;
+                l.cels.forEach((c, i) => { if (i && String(c.t || '').length > 24) c.al = 'l'; });
+                if (l.cels[0]) { l.cels[0].b = true; l.cels[0].cor = '1A2740'; l.cels[0].al = 'c'; } });
+            itens.push({ tipo: 'sub', t: 'Plano de ação' }, tp);
+        }
+        if (itens.length) slides.push({ titulo: 'Faturamento Indireto e Plano de Ação', itens });
+    }
+    return { sup: supNome, mes: nomeMes, atualizado: `Dados atualizados até ${corte}`, slides };
+}
+async function gerarSlides(semDiv) {
+    printAviso('Montando os slides…');
+    let spec;
+    try { spec = await slidesSpec(semDiv); } catch (e) { printAviso('Não foi possível montar os slides: ' + e.message, 7000); return; }
+    if (!spec.slides.length) { printAviso('Nada para colocar nos slides com os filtros da tela.', 6000); return; }
+    let fn = null; try { fn = window.parent && window.parent !== window ? window.parent.baixarSlidesSite : null; } catch (e) { fn = null; }
+    if (typeof fn !== 'function') { printAviso('Os slides são gerados pelo site do painel (com a análise carregada). Abra o relatório pelo site.', 7000); return spec; }
+    printAviso('Gerando os slides (PowerPoint)… na primeira vez demora um pouco mais.');
+    const r = await fn(spec);
+    printAviso(r && r.erro ? r.erro : `Slides baixados: ${spec.slides.length} slide(s) no modelo da apresentação.`, 7000);
+    return spec;
+}

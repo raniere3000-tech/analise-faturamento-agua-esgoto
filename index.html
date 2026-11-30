@@ -476,7 +476,7 @@ body.sem-pasta #btnPasta, body.sem-pasta #btnLimparCache { display: none; }
 <header class="top">
   <div class="top-linha">
     <div>
-      <div class="eyebrow">Águas do Rio • Relatório Executivo <span class="versao-nuvem"><span class="versao" id="versao">v187</span><button type="button" class="nuvem nuvem-erro" id="nuvem" title="Sem pasta conectada: as alterações ficam só neste navegador" aria-label="Situação do salvamento na nuvem"></button><span class="nuvem-msg" id="nuvemMsg" role="status" aria-live="polite"></span></span></div>
+      <div class="eyebrow">Águas do Rio • Relatório Executivo <span class="versao-nuvem"><span class="versao" id="versao">v188</span><button type="button" class="nuvem nuvem-erro" id="nuvem" title="Sem pasta conectada: as alterações ficam só neste navegador" aria-label="Situação do salvamento na nuvem"></button><span class="nuvem-msg" id="nuvemMsg" role="status" aria-live="polite"></span></span></div>
       <h1 id="titulo">Análise de Faturamento — Água e Esgoto</h1>
     </div>
     <div class="filtros" id="filtros">
@@ -555,6 +555,8 @@ body.sem-pasta #btnPasta, body.sem-pasta #btnLimparCache { display: none; }
       </span></span>
     <span class="menu-pdf" id="menuPrintWrap"><button type="button" class="btn-top" id="btnPrint" hidden aria-haspopup="true" aria-expanded="false" aria-controls="menuPrint" title="Imagem em alta resolução de um quadro do painel, para colar na apresentação">🖼 Prints ▾</button>
       <span class="menu-pdf-lista" id="menuPrint" role="menu" hidden>
+        <button type="button" role="menuitem" data-slides="com">📊 Slides da apresentação (PowerPoint)<small>DRE, Análise de Garantia, Andamento do mês (R$ e eventos) e Indiretas + Plano, com tabelas editáveis no modelo da apresentação</small></button>
+        <button type="button" role="menuitem" data-slides="sem-div">📊 Slides — garantia sem divergentes<small>Os mesmos slides, sem a linha dos divergentes na Análise de Garantia</small></button>
         <button type="button" role="menuitem" data-print="dre">DRE<small>Realizado + Forecast, sem a coluna Forecast</small></button>
         <button type="button" role="menuitem" data-print="garantia">Análise de Garantia<small>Totais, resumo e garantia por grupo, com a linha dos divergentes</small></button>
         <button type="button" role="menuitem" data-print="garantia-sem-div">Análise de Garantia — sem divergentes<small>O mesmo quadro, sem a linha dos divergentes (perda por não seguir o solicitado)</small></button>
@@ -689,7 +691,7 @@ body.sem-pasta #btnPasta, body.sem-pasta #btnLimparCache { display: none; }
 <script src="faturamento/assets/tarifa.js"></script>
 <script>
 (() => {
-  const VERSAO_SITE = "v187-20261127"; // muda a cada alteração: o selo do cabeçalho é derivado daqui
+  const VERSAO_SITE = "v188-20261130"; // muda a cada alteração: o selo do cabeçalho é derivado daqui
   try { document.getElementById("versao").textContent = VERSAO_SITE.split("-")[0]; } catch (e) {}
   const EXTENSOES = [".csv", ".xlsx", ".xls"];
   const SAIDAS = {
@@ -1068,6 +1070,7 @@ body.sem-pasta #btnPasta, body.sem-pasta #btnLimparCache { display: none; }
     else if (msg.tipo === "concluido") { salvaEta(); abreRelatorio(msg); }
     else if (msg.tipo === "acompanhamento" || msg.tipo === "acompanhamentoErro") { if (esperaAcomp) { esperaAcomp(msg); esperaAcomp = null; } }
     else if (msg.tipo === "extracao" || msg.tipo === "extracaoErro") { if (esperaExtrair) { esperaExtrair(msg); esperaExtrair = null; } }
+    else if (msg.tipo === "slides" || msg.tipo === "slidesErro") { if (esperaSlides) { esperaSlides(msg); esperaSlides = null; } }
     else if (msg.tipo === "escalonamento" || msg.tipo === "escalonamentoErro") { if (esperaEscalonamento) { esperaEscalonamento(msg); esperaEscalonamento = null; } }
   }
 
@@ -1924,6 +1927,12 @@ body.sem-pasta #btnPasta, body.sem-pasta #btnLimparCache { display: none; }
   });
   document.addEventListener("click", (e) => { if (!menuPrint.hidden && !e.target.closest("#menuPrintWrap")) fechaMenuPrint(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !menuPrint.hidden) fechaMenuPrint(); });
+  menuPrint.querySelectorAll("button[data-slides]").forEach((b) => b.addEventListener("click", () => {
+    fechaMenuPrint();
+    const w = janela();
+    if (!w.gerarSlides) { alert("Este relatório foi gerado por uma versão anterior do painel: atualize a análise para ter os slides."); return; }
+    w.gerarSlides(b.dataset.slides === "sem-div");
+  }));
   menuPrint.querySelectorAll("button[data-print]").forEach((b) => b.addEventListener("click", () => {
     fechaMenuPrint();
     const w = janela();
@@ -1962,6 +1971,16 @@ body.sem-pasta #btnPasta, body.sem-pasta #btnLimparCache { display: none; }
   const EXT_LS = "faturamento_extrair_ligs";
   let extArquivo = null, esperaExtrair = null, extUltimo = null;
   // Validação do escalonamento do esgoto: o relatório (botão do Comparativo Esgoto) pede ao Python da análise carregada
+  // Slides da apresentação: o relatório descreve cada slide (com o que está na tela) e o Python, com o python-pptx, monta o .pptx
+  let esperaSlides = null;
+  window.baixarSlidesSite = async (spec) => {
+    if (!worker || !relPorMes.size) return { erro: "A análise não está carregada (o painel foi reaberto sem reler a pasta). Clique em ↻ Atualizar e tente de novo." };
+    if (esperaSlides) return { erro: "Os slides já estão sendo gerados." };
+    const msg = await new Promise((ok) => { esperaSlides = ok; worker.postMessage({ fase: "slides", spec }); });
+    if (msg.tipo === "slidesErro") return { erro: "Não foi possível gerar os slides: " + msg.motivo };
+    extBaixa(msg.info.nome, msg.conteudo, "application/vnd.openxmlformats-officedocument.presentationml.presentation");
+    return { info: msg.info };
+  };
   let esperaEscalonamento = null;
   window.baixarEscalonamentoSite = async (params) => {
     if (!worker || !relPorMes.size) return { erro: "A análise não está carregada (o painel foi reaberto sem reler a pasta). Clique em ↻ Atualizar e tente de novo." };

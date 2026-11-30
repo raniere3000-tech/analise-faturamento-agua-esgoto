@@ -14,7 +14,7 @@ def arquivos_do_pacote():
         if "__pycache__" in pasta:
             continue
         for n in nomes:
-            if n.endswith((".py", ".json", ".css", ".js")):
+            if n.endswith((".py", ".json", ".css", ".js", ".pptx", ".xml")):
                 achados.add(os.path.relpath(os.path.join(pasta, n), RAIZ).replace(os.sep, "/"))
     return achados
 

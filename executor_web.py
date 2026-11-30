@@ -70,6 +70,16 @@ def extrair(params_json, arquivo, caminho):
     return json.dumps(r, ensure_ascii=False)
 
 
+def slides(spec_json, caminho):
+    """Slides da apresentação (.pptx com tabelas editáveis) a partir da descrição montada no relatório."""
+    from faturamento.slides import gera_pptx
+    spec = json.loads(spec_json or "{}")
+    with open(caminho, "wb") as f:
+        f.write(gera_pptx(spec))
+    nome = f"Slides_{spec.get('sup') or 'Interior'}_{spec.get('mes') or ''}".replace("/", "-").replace(" ", "_") + ".pptx"
+    return json.dumps({"nome": nome, "slides": len(spec.get("slides") or [])}, ensure_ascii=False)
+
+
 def escalonamento(params_json, caminho):
     """Validação do escalonamento do esgoto (botão do Comparativo Esgoto Mês a Mês). params: {sup, grupos (lista ou null)}.
     Grava o arquivo em `caminho` e devolve JSON com o nome e o resumo."""
