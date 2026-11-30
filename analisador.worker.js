@@ -10,8 +10,8 @@ const ARQUIVOS_PY = [
   "faturamento/dre.py", "faturamento/dados.py",
   "faturamento/config.py", "faturamento/contexto.py", "faturamento/formatacao.py", "faturamento/leitura.py",
   "faturamento/origem.py", "faturamento/orcado_ciclo.py", "faturamento/previsao.py", "faturamento/projecao_grupos.py", "faturamento/validacao.py", "faturamento/painel_html.py", "faturamento/pipeline.py", "faturamento/progresso.py",
-  "faturamento/relatorio.py", "faturamento/situacao_grupo.py", "faturamento/tarifa.py", "faturamento/garantia.py", "faturamento/plano_acao.py", "faturamento/one_page.py", "faturamento/acompanhamento.py", "faturamento/extrair_base.py", "faturamento/escalonamento.py", "faturamento/fechamento.py", "faturamento/situacao_lancamento.py", "faturamento/tabelas_html.py", "faturamento/top20.py",
-  "faturamento/regras.json", "faturamento/assets/relatorio.css", "faturamento/assets/relatorio.js", "faturamento/assets/tarifa.js",
+  "faturamento/relatorio.py", "faturamento/situacao_grupo.py", "faturamento/tarifa.py", "faturamento/garantia.py", "faturamento/plano_acao.py", "faturamento/one_page.py", "faturamento/acompanhamento.py", "faturamento/extrair_base.py", "faturamento/escalonamento.py", "faturamento/fechamento.py", "faturamento/situacao_lancamento.py", "faturamento/tabelas_html.py", "faturamento/top20.py", "faturamento/slides.py",
+  "faturamento/regras.json", "faturamento/assets/relatorio.css", "faturamento/assets/relatorio.js", "faturamento/assets/tarifa.js", "faturamento/assets/modelo_slides.pptx", "faturamento/assets/slides_texto_dre.xml",
 ];
 const SAIDAS = [
   "Relatorio_Comparativo.html",
@@ -287,8 +287,40 @@ async function faseEscalonamento(params) {
   } finally { fn.destroy(); }
 }
 
+// Slides da apresentação (PowerPoint com tabelas editáveis): o python-pptx vem do próprio site (pasta lib/), só quando é pedido
+const RODA_PY = (pyodide, codigo) => pyodide.runPython(codigo);
+async function preparaPptx(pyodide) {
+  const tem = (m) => RODA_PY(pyodide, `import importlib.util; importlib.util.find_spec("${m}") is not None`);
+  if (tem("pptx")) return;
+  for (const pacote of ["lxml", "pillow", "typing-extensions"]) {
+    try { await pyodide.loadPackage(pacote); } catch (e) { avisa("log", { linha: `Aviso: ${pacote} não veio do Pyodide (${e.message || e}).` }); }
+  }
+  const micropip = pyodide.pyimport("micropip");
+  const local = (arq) => new URL("lib/" + arq, self.location.href).href;
+  if (!tem("typing_extensions")) await micropip.install.callKwargs(local("typing_extensions-4.16.0-py3-none-any.whl"), { deps: false });
+  if (!tem("PIL")) await micropip.install("pillow");
+  if (!tem("lxml")) await micropip.install("lxml");
+  await micropip.install.callKwargs(local("python_pptx-1.0.2-py3-none-any.whl"), { deps: false });
+}
+async function faseSlides(spec) {
+  const pyodide = await iniciaPyodide();
+  await preparaPptx(pyodide);
+  const caminho = "/tmp/slides.pptx";
+  const fn = pyodide.globals.get("slides");
+  try {
+    const info = JSON.parse(fn(JSON.stringify(spec || {}), caminho));
+    const saida = pyodide.FS.readFile(caminho);
+    avisa("slides", { info, conteudo: saida.buffer }, [saida.buffer]);
+  } finally { fn.destroy(); }
+}
+
 self.onmessage = async (evento) => {
   const { fase, arquivos, ajustes } = evento.data;
+  if (fase === "slides") {
+    try { await faseSlides(evento.data.spec); }
+    catch (erro) { avisa("slidesErro", { motivo: String((erro && erro.message) || erro).split("\n").filter(Boolean).slice(-1).join(" ") }); }
+    return;
+  }
   if (fase === "escalonamento") {
     try { await faseEscalonamento(evento.data.params); }
     catch (erro) { avisa("escalonamentoErro", { motivo: String((erro && erro.message) || erro).split("\n").filter(Boolean).slice(-1).join(" ") }); }
