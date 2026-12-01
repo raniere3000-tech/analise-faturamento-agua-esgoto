@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 
 from .config import CONSUMO_MINIMO_POR_CATEGORIA, MINIMO_POR_TIPO_ECONOMIA
-from .formatacao import normaliza_texto
+from .formatacao import nome_mes_curto, normaliza_texto
 
 
 _CACHE_COMP = {}          # (id das tabelas, rubrica) -> comparação por ligação (a parte cara do Top 100), reaproveitada
@@ -278,3 +278,58 @@ def gera_variacao_categoria_cidade_html(ctx):
             '<option value="E">Esgoto</option></select></label></div>'
             '<div class="tabela-wrap"><table class="tabela-dre var-cat-tabela" id="varCatTabela"><thead></thead><tbody></tbody></table></div>'
             '<script type="application/json" id="var-cat-dados">' + json.dumps(d, ensure_ascii=False).replace("</", "<\\/") + '</script></div>')
+
+
+def dados_consumo_categoria_mes(ctx):
+    """Consumo faturado (m³) de todos os meses da pasta por mês × grupo × SUP × categoria × serviço (água / esgoto).
+    Só linhas com Consumo Faturado > 0 (regra do Comparativo das Diretas). Vai embutido no relatório; a tabela da aba Análise
+    soma no navegador pela visão (categoria, grupo ou grupo e categoria), pelo serviço e pelos filtros (relatorio.js, conCatDesenhar)."""
+    from .leitura import chave_grupo
+    b = getattr(ctx, "base_completa", None)
+    if b is None or not len(b):
+        b = getattr(ctx, "base_final", None)
+    if b is None or not len(b) or "Consumo Faturado" not in b.columns:
+        return None
+    serv = b["__serv"] if "__serv" in b.columns else b["Rubrica"].astype(str).str.upper().map(
+        lambda r: "E" if "ESGOTO" in r else "A" if "AGUA" in r else "")
+    consumo = pd.to_numeric(b["Consumo Faturado"], errors="coerce").fillna(0)
+    ok = serv.isin(["A", "E"]) & (consumo > 0)
+    b, serv, consumo = b[ok], serv[ok], consumo[ok]
+    if not len(b):
+        return None
+    t = pd.DataFrame({"m": b["Referencia de Leitura"].astype(str).values,
+                      "g": b["Grupo"].map({g: chave_grupo(g) for g in b["Grupo"].dropna().unique()}).values,
+                      "sup": (b["__sup"] if "__sup" in b.columns else pd.Series("", index=b.index)).values,
+                      "cat": (b["Categoria"] if "Categoria" in b.columns else pd.Series("", index=b.index)).values,
+                      "s": serv.values, "vol": consumo.values})
+    for c in ("g", "sup", "cat"):
+        t[c] = t[c].astype(object).where(t[c].notna(), "").astype(str).str.strip()
+    t["cat"] = t["cat"].replace("", "SEM CATEGORIA")
+    a = t.groupby(["m", "g", "sup", "cat", "s"], sort=False)["vol"].sum().reset_index()
+    meses = sorted(a["m"].unique(), key=lambda r: (r[3:], r[:2]))
+    dims = {c: sorted(a[c].unique()) for c in ("g", "sup", "cat")}
+    idx = {c: {v: i for i, v in enumerate(dims[c])} for c in dims}
+    im = {m: i for i, m in enumerate(meses)}
+    linhas = [[im[m], idx["g"][g], idx["sup"][sp], idx["cat"][ct], 0 if s == "A" else 1, round(float(v), 2)]
+              for m, g, sp, ct, s, v in a.itertuples(index=False)]
+    return {"meses": meses, "rotulos": [nome_mes_curto(m) for m in meses], "dims": dims, "linhas": linhas}
+
+
+def gera_consumo_categoria_mes_html(ctx):
+    import html
+    import json
+    d = dados_consumo_categoria_mes(ctx)
+    if not d:
+        return ""
+    return ('<div class="card con-cat-card" id="conCatCard">'
+            '<h2 class="prev-titulo">Consumo faturado por categoria — mês a mês<span class="prev-acoes"><button type="button" '
+            'class="btn-just" id="conCatBaixar" title="Baixar a tabela (Excel)" aria-label="Baixar a tabela (Excel)">&#11015;</button>'
+            '</span></h2>'
+            '<p class="nota-secao">Consumo faturado (m³) de cada mês da pasta, pela categoria e pelo grupo da ligação no próprio mês. '
+            'Conta só onde o Consumo Faturado é maior que 0 (como no Comparativo das Diretas). Δ % = último mês × o anterior. '
+            'Segue os filtros de Superintendência e Grupo do cabeçalho. Clique no título de uma coluna para ordenar.</p>'
+            '<div class="orc-grupos-filtros"><label>Visão <select id="conCatVisao"><option value="cat">Categoria</option>'
+            '<option value="g">Grupo</option><option value="gc">Grupo e categoria</option></select></label>'
+            '<label>Consumo <select id="conCatServ"><option value="0">Água</option><option value="1">Esgoto</option></select></label></div>'
+            '<div class="tabela-wrap"><table class="tabela-dre con-cat-tabela" id="conCatTabela"><thead></thead><tbody></tbody></table></div>'
+            '<script type="application/json" id="con-cat-dados">' + json.dumps(d, ensure_ascii=False).replace("</", "<\\/") + '</script></div>')

@@ -183,6 +183,8 @@ class Sessao:
         cards_situacao_html += gera_cortadas_consumo_html(ctx) + gera_cortadas_3meses_html(ctx)
         from .analises import gera_variacao_categoria_cidade_html
         cards_situacao_html += gera_variacao_categoria_cidade_html(ctx)     # Δ do faturamento direto por categoria / cidade
+        from .analises import gera_consumo_categoria_mes_html
+        cards_situacao_html += gera_consumo_categoria_mes_html(ctx)          # consumo faturado por categoria / grupo, mês a mês
 
         passo(82, "Calculando: resumo consolidado por grupo")
         df_resumo_grupo = monta_dados_resumo_grupo(ctx)

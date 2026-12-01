@@ -431,3 +431,25 @@ def test_aviso_de_salvo_no_cabecalho(analise):
     html = open(analise.caminho_html, encoding="utf-8").read()
     assert "p.salvoNuvem(`Salvo: ${nome}`)" in html and "if (!noCabecalho) avisoNuvem(" in html
     assert "#avisoNuvem { display:none; pointer-events:none;" in html
+
+
+def test_consumo_faturado_por_categoria_mes_a_mes(analise):
+    import json
+    import re
+    import pandas as pd
+    from faturamento.analises import dados_consumo_categoria_mes
+    ctx = analise.ctx
+    d = dados_consumo_categoria_mes(ctx)
+    assert d and len(d["meses"]) >= 2 and d["meses"] == sorted(d["meses"], key=lambda r: (r[3:], r[:2]))
+    # soma do mês atual (água) = consumo faturado da água com Consumo Faturado > 0 na base
+    i = d["meses"].index(ctx.ref_atual)
+    soma = sum(l[5] for l in d["linhas"] if l[0] == i and l[4] == 0)
+    b = ctx.base_completa
+    b = b[(b["Referencia de Leitura"] == ctx.ref_atual) & (b["__serv"] == "A")]
+    c = pd.to_numeric(b["Consumo Faturado"], errors="coerce").fillna(0)
+    assert soma == pytest.approx(c[c > 0].sum(), rel=1e-6)
+    html = open(analise.caminho_html, encoding="utf-8").read()
+    ana = html[html.index('id="view-analise"'):]
+    assert 'id="conCatCard"' in ana and 'id="conCatVisao"' in ana and '<option value="gc">Grupo e categoria</option>' in ana
+    js = json.loads(re.search(r'id="con-cat-dados">(.*?)</script>', html, re.S).group(1).replace("<\\/", "</"))
+    assert js["dims"]["cat"] and js["rotulos"][-1] == ctx.mes_atual_curto
