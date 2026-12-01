@@ -469,6 +469,28 @@ body.relatorio-aberto .conteudo { min-height: 0; }
   .so-celular { display: block; }
 }
 body.sem-pasta #btnPasta, body.sem-pasta #btnLimparCache { display: none; }
+/* Tour "Como usar": destaque no botão (o resto da tela escurece) e um balão com a explicação */
+.tour-luz { position: fixed; z-index: 100000; border-radius: 8px; pointer-events: none; box-shadow: 0 0 0 9999px rgba(8, 16, 30, .58);
+  outline: 3px solid #16a5b8; outline-offset: 2px; transition: left .18s ease, top .18s ease, width .18s ease, height .18s ease; }
+.tour-luz.sem-alvo { width: 0 !important; height: 0 !important; outline: 0; left: 50% !important; top: 40% !important; }
+.tour-balao { position: fixed; z-index: 100001; width: min(380px, calc(100vw - 32px)); background: #fff; color: #1f2d3d; border-radius: 10px;
+  box-shadow: 0 12px 34px rgba(8, 16, 30, .35); padding: 14px 16px 12px; font: 14px/1.5 var(--fonte, system-ui, sans-serif); }
+.tour-balao .tour-cap { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #16a5b8; }
+.tour-balao h3 { margin: 2px 0 6px; font-size: 16px; color: #1A2740; text-wrap: balance; }
+.tour-balao p { margin: 0 0 6px; } .tour-balao ul { margin: 4px 0 6px; padding-left: 18px; } .tour-balao li { margin: 2px 0; }
+.tour-balao .tour-nota { font-size: 12.5px; color: #5b6b80; }
+.tour-pe { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.tour-pe .tour-n { font-size: 12px; color: #5b6b80; margin-right: auto; font-variant-numeric: tabular-nums; }
+.tour-pe button, .tour-caps button { font: 600 13px var(--fonte, system-ui, sans-serif); min-height: 36px; padding: 6px 12px; border-radius: 6px; cursor: pointer;
+  border: 1px solid #dbe4ec; background: #fff; color: #1A2740; transition: background-color .12s; }
+.tour-pe button:hover, .tour-caps button:hover { background: #eef2f7; }
+.tour-pe button.tour-prox { background: #1A2740; color: #fff; border-color: #1A2740; }
+.tour-pe button.tour-prox:hover { background: #26375a; }
+.tour-caps { display: grid; gap: 6px; margin: 8px 0 2px; } .tour-caps button { text-align: left; }
+.tour-caps button small { display: block; font-weight: 400; color: #5b6b80; }
+.tour-balao button:focus-visible { outline: 2px solid #16a5b8; outline-offset: 2px; }
+@media (max-width: 640px) { .tour-balao { left: 16px !important; right: 16px; top: auto !important; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); width: auto; } }
+@media (prefers-reduced-motion: reduce) { .tour-luz { transition: none; } }
 </style>
 </head>
 <body>
@@ -476,7 +498,7 @@ body.sem-pasta #btnPasta, body.sem-pasta #btnLimparCache { display: none; }
 <header class="top">
   <div class="top-linha">
     <div>
-      <div class="eyebrow">Águas do Rio • Relatório Executivo <span class="versao-nuvem"><span class="versao" id="versao">v190</span><button type="button" class="nuvem nuvem-erro" id="nuvem" title="Sem pasta conectada: as alterações ficam só neste navegador" aria-label="Situação do salvamento na nuvem"></button><span class="nuvem-msg" id="nuvemMsg" role="status" aria-live="polite"></span></span></div>
+      <div class="eyebrow">Águas do Rio • Relatório Executivo <span class="versao-nuvem"><span class="versao" id="versao">v191</span><button type="button" class="nuvem nuvem-erro" id="nuvem" title="Sem pasta conectada: as alterações ficam só neste navegador" aria-label="Situação do salvamento na nuvem"></button><span class="nuvem-msg" id="nuvemMsg" role="status" aria-live="polite"></span></span></div>
       <h1 id="titulo">Análise de Faturamento — Água e Esgoto</h1>
     </div>
     <div class="filtros" id="filtros">
@@ -492,6 +514,7 @@ body.sem-pasta #btnPasta, body.sem-pasta #btnLimparCache { display: none; }
       <button type="button" class="btn-top" id="btnFiltrosCel" aria-expanded="false" aria-controls="filtros" title="Mostrar ou esconder os filtros">⚙ Filtros</button>
       <button type="button" class="btn-top" id="btnAbrirRel" title="Abrir um relatório já gerado (Relatorio_Faturamento.html, salvo na pasta a cada relatório gerado no computador) — é o jeito de ver no celular">📄 Abrir relatório</button>
       <input type="file" id="inputRelatorio" accept=".html,.htm,.json,text/html,application/json" multiple hidden>
+      <button type="button" class="btn-top" id="btnTour" title="Passo a passo: o que faz cada botão e cada aba do painel">❔ Como usar</button>
       <a class="btn-top" href="https://raniere3000-tech.github.io/bookcomercial/">🏠 Menu</a>
       <button type="button" class="btn-top" id="btnAtualizar" hidden>↻ Atualizar</button>
       <input type="file" id="inputPasta" webkitdirectory directory multiple hidden>
@@ -690,7 +713,7 @@ body.sem-pasta #btnPasta, body.sem-pasta #btnLimparCache { display: none; }
 <script src="faturamento/assets/tarifa.js"></script>
 <script>
 (() => {
-  const VERSAO_SITE = "v190-20261201"; // muda a cada alteração: o selo do cabeçalho é derivado daqui
+  const VERSAO_SITE = "v191-20261201"; // muda a cada alteração: o selo do cabeçalho é derivado daqui
   try { document.getElementById("versao").textContent = VERSAO_SITE.split("-")[0]; } catch (e) {}
   const EXTENSOES = [".csv", ".xlsx", ".xls"];
   const SAIDAS = {
@@ -2287,6 +2310,145 @@ body.sem-pasta #btnPasta, body.sem-pasta #btnLimparCache { display: none; }
     document.addEventListener("pointerdown", reconecta, true);
     document.addEventListener("keydown", reconecta, true);
   })();
+})();
+</script>
+<script>
+// ===== Tour "❔ Como usar": passo a passo pelos botões e abas do painel =====
+// Cada passo destaca um elemento (no site ou dentro do relatório, f: true) e explica para que serve. aba: abre a aba antes.
+// Passo cujo elemento não existe na tela (ex.: botão que só aparece com a pasta conectada) mostra o balão no centro, com a nota.
+(function () {
+  const PASSOS = [
+    { cap: "Começo", sel: "#btnPasta", t: "📁 Conectar pasta", h: "<p>Escolha a pasta do OneDrive/SharePoint com os arquivos do mês (fatura, consumo, cronograma, serviço avulso e orçados). O painel lê tudo aqui no navegador, inclusive as subpastas; nada é enviado para a internet.</p><p class=\"tour-nota\">Nas próximas visitas a pasta abre sozinha. Se o Chrome perguntar, escolha <b>Permitir em todas as visitas</b>.</p>" },
+    { cap: "Começo", sel: "#btnAtualizar", t: "↻ Atualizar", h: "<p>Relê a pasta quando chegam arquivos novos. Só os arquivos que mudaram são lidos de novo, por isso é mais rápido que a primeira vez.</p>", falta: "Aparece depois que a pasta é conectada." },
+    { cap: "Começo", sel: "#btnAbrirRel", t: "📄 Abrir relatório", h: "<p>Abre um relatório já gerado, sem conectar a pasta: o arquivo <b>Relatorio_Faturamento.html</b>, que o painel grava na pasta a cada análise. É o jeito de ver no celular.</p><p class=\"tour-nota\">Aberto assim, o relatório é só para leitura.</p>" },
+    { cap: "Começo", sel: "#nuvem", t: "Nuvem: salvo na pasta", h: "<p>Tudo o que vocês editam (forecast, situação dos grupos, garantia, justificativas, plano de ação) fica salvo na pasta e vale para todos que usam a mesma pasta.</p><ul><li><b>✓</b> tudo salvo.</li><li><b>✕</b> sem pasta conectada ou alteração ainda não salva.</li></ul><p>Clique na nuvem para salvar e sincronizar de novo.</p>" },
+    { cap: "Começo", sel: "#versao", t: "Versão do painel", h: "<p>O número mostra a versão no ar. Quando ele muda, as novidades já estão disponíveis (pode ser preciso clicar em ↻ Atualizar para o relatório ganhar as opções novas).</p>" },
+    { cap: "Começo", sel: "a.btn-top[href*='bookcomercial']", t: "🏠 Menu", h: "<p>Volta para o menu com os outros painéis.</p>" },
+
+    { cap: "Filtros", sel: "#fgSup", t: "Superintendência", h: "<p>Todas, ou uma superintendência. Tabelas, indicadores, orçados, PDF, prints e slides seguem a escolhida.</p>" },
+    { cap: "Filtros", sel: "#fgRef", t: "Comparar", h: "<p>Até duas planilhas de orçado (por exemplo RF01T26 e RF SUP) para os Δ % e Δ R$ das tabelas.</p>" },
+    { cap: "Filtros", sel: "#fgMes", t: "Mês", h: "<p>O mês da análise. Um mês que já fechou aparece sem forecast, com o realizado como fechamento.</p>" },
+    { cap: "Filtros", sel: "#fgGrupo", t: "Grupo", h: "<p>Marque os grupos que entram nas contas: todos, só os liberados ou só alguns. A escolha fica guardada para cada pessoa.</p>" },
+
+    { cap: "Abas", sel: "#nav", t: "As abas do relatório", h: "<p>Cada aba mostra uma parte da análise. Os filtros do cabeçalho valem para todas. Nos próximos passos o tour abre cada aba.</p><p class=\"tour-nota\">A seta <b>⬇≡</b> ao lado dos títulos baixa o analítico por matrícula daquele quadro.</p>" },
+    { cap: "Abas", aba: "resumo", sel: "#nav .tab[data-view='resumo']", t: "Resumo", h: "<p>A visão geral do mês: os 8 indicadores com a variação contra o mês anterior, o faturamento por grupo, os dias de leitura, os destaques e o resumo por grupo. É a primeira página do Executivo em PDF.</p>" },
+    { cap: "Abas", aba: "resumo", f: true, sel: "#card-justificativa", t: "Justificativas e observações", h: "<p>Escreva aqui a análise de cada grupo. O texto fica salvo na pasta e vai para a página <b>Análise de Ciclo</b> do PDF.</p>" },
+    { cap: "Abas", aba: "tabelas", sel: "#nav .tab[data-view='tabelas']", t: "Diretas", h: "<p>O faturamento direto de água e esgoto grupo a grupo: comparativo mês a mês, por ciclo contra o orçado e os orçados de todas as planilhas. A coluna <b>Situação</b> (Liberado / Em análise) pode ser trocada à mão.</p><p class=\"tour-nota\">No Comparativo Esgoto, o botão <b>Validação do escalonamento</b> baixa o % do esgoto sobre a água por grupo e mês.</p>" },
+    { cap: "Abas", aba: "analise", sel: "#nav .tab[data-view='analise']", t: "Análise", h: "<p>Quadros para investigar o mês: ativas × cortadas, migração de grupos, acima × abaixo do mínimo, situação de lançamento, cortadas com consumo, variação e consumo faturado por categoria, e os Top 100 de quedas e aumentos.</p>" },
+    { cap: "Abas", aba: "indiretas", sel: "#nav .tab[data-view='indiretas']", t: "Indiretas", h: "<p>Os serviços avulsos (cortes, religações, ligações, fiscalização, outros e esgoto indireto), em R$ e em eventos, com o forecast e a evolução mensal.</p>" },
+    { cap: "Abas", aba: "indiretas", f: true, sel: ".ritmo-card", t: "Andamento do mês", h: "<p>O realizado contra o que deveria estar no dia útil: % do esperado, quanto faz e quanto precisa por dia útil.</p><ul><li><b>Orçado</b>, <b>Dia útil de referência</b> e <b>Cortes</b> são filtros só deste quadro.</li><li><b>Considerar o forecast</b>: a classe com forecast ajustado à mão (✎) desconta esse valor do que precisa por dia.</li></ul>" },
+    { cap: "Abas", aba: "forecast", sel: "#nav .tab[data-view='forecast']", t: "Forecast", h: "<p>A previsão de fechamento: Realizado + Forecast contra os orçados.</p><ul><li>Clique num valor da coluna <b>Forecast ✎</b> para editar.</li><li>Ou digite a <b>meta 🎯</b> em Realizado + Forecast.</li><li><b>↺</b> volta a linha ao automático.</li></ul><p class=\"tour-nota\">O forecast é o mesmo das Indiretas: editar aqui muda lá também.</p>" },
+    { cap: "Abas", aba: "dre", sel: "#nav .tab[data-view='dre']", t: "DRE", h: "<p>O realizado do mês contra o orçado RF e o SUP, linha a linha, com Δ % contra cada orçado.</p>" },
+    { cap: "Abas", aba: "fechamento", sel: "#nav .tab[data-view='fechamento']", t: "Fechamento", h: "<p>Os números oficiais do BI. No Power BI use <b>Copiar visual</b> (ou um print) e cole aqui com Ctrl+V: o painel lê os números da imagem. Confira antes de salvar.</p>" },
+    { cap: "Abas", aba: "garantia", sel: "#nav .tab[data-view='garantia']", t: "Garantia", h: "<p>A análise de garantia do mês, sempre com os valores que vieram do sistema.</p>" },
+    { cap: "Abas", aba: "garantia", f: true, sel: ".gar-sub", t: "As cinco partes da Garantia", h: "<ul><li><b>Top 1000</b>, <b>Aumentos e quedas</b> e <b>Situação de lançamento</b>: listas para escolher o que analisar.</li><li><b>Análise de Garantia</b>: as matrículas analisadas, com média, motivo, retorno, O.S. e a conferência faturado × pedido.</li><li><b>Resumo de Ganhos</b>: o resultado do mês e o controle das O.S.</li></ul>" },
+    { cap: "Abas", aba: "garantia", f: true, sel: "#garTabelaTop .gar-acoes, #garTabelaTop .gar-add", t: "Botões das listas", h: "<ul><li><b>+ Análise</b> leva a matrícula para a Análise de Garantia.</li><li><b>✓ Liberar</b> marca como já liberada.</li><li><b>Analisada</b> marca a que já foi olhada e não precisou de garantia; a marca aparece em todas as listas, e <b>Ocultar analisadas</b> esconde essas linhas.</li></ul>" },
+    { cap: "Abas", aba: "plano", sel: "#nav .tab[data-view='plano']", t: "Plano de ação", h: "<p>No Excel, copie as linhas do plano <b>com o cabeçalho</b> e cole aqui. O plano fica salvo por mês e vai para o print, os slides e o PDF.</p>" },
+    { cap: "Abas", aba: "onepage", sel: "#nav .tab[data-view='onepage']", t: "One page", h: "<p>O acompanhamento do faturamento em uma página: realizado × orçado com a tendência, faturamento aberto, acompanhamento semanal por grupo, Top 5 clientes e indiretas. <b>Baixar PDF</b> gera o arquivo.</p>" },
+    { cap: "Abas", aba: "dados", sel: "#nav .tab[data-view='dados']", t: "Dados", h: "<p>A conferência dos cálculos: avisos da leitura, bases carregadas, linhas do orçado reconhecidas e cada tabela explicada passo a passo, com a base para baixar. No alto ficam os botões que geram os arquivos.</p>" },
+    { cap: "Abas", aba: "dados", f: true, sel: "#gc-card", t: "Grandes Clientes (GC)", h: "<p>A lista de grandes clientes (planilha da pasta mais as matrículas digitadas aqui). Cada matrícula abre o faturamento, o consumo e o vencimento mês a mês; <b>⬇ GC (Excel)</b> baixa tudo.</p>", opcional: true },
+    { cap: "Abas", aba: "base", sel: "#nav .tab[data-view='base']", t: "Base", h: "<p>Cole matrículas (ou carregue um arquivo), escolha os meses e o formato e clique em <b>Baixar analítico</b>.</p>" },
+
+    { cap: "Arquivos", aba: "dados", sel: "#btnPdf", t: "📄 Executivo", h: "<ul><li><b>Para ler no celular</b> ou <b>A4 para imprimir</b>: o PDF executivo com os filtros da tela.</li><li><b>Interior + Leste (um arquivo só)</b>: junta o resumo do outro painel num PDF único.</li><li><b>Resumo para juntar</b>: baixa as seções deste painel para levar ao outro.</li></ul>" },
+    { cap: "Arquivos", aba: "dados", sel: "#btnPrint", t: "🖼 Prints", h: "<ul><li><b>Slides da apresentação (PowerPoint)</b>: DRE, Garantia, Andamento do mês e Indiretas + Plano, com tabelas editáveis no modelo da apresentação.</li><li>Prints em alta resolução de cada quadro: já vão copiados, é só colar no slide com Ctrl+V.</li></ul>" },
+    { cap: "Arquivos", aba: "dados", sel: "#btnOnePage", t: "📊 One page", h: "<p>O PDF de uma página com o acompanhamento do faturamento.</p>" },
+    { cap: "Arquivos", aba: "dados", sel: "#btnCortadas", t: "✂ Cortadas com consumo", h: "<p>Excel das ligações cortadas com consumo medido no mês (possível irregularidade).</p>" },
+    { cap: "Arquivos", aba: "dados", sel: "#btnBases", t: "📥 Bases analíticas", h: "<p>A base completa por matrícula, do mês atual ou do anterior, e a extração por matrículas e meses.</p>" },
+    { cap: "Arquivos", aba: "dados", sel: "#btnAcomp", t: "📥 Acompanhamento", h: "<p>Excel com as tabelas da planilha de Acompanhamento Mensal, uma aba por tabela, prontas para colar.</p>", falta: "Aparece quando a análise foi carregada nesta abertura do site. Se não estiver, clique em ↻ Atualizar." },
+    { cap: "Arquivos", aba: "dados", sel: "#btnEtapa2", t: "✎ Etapa 2", h: "<p>Relê a pasta e abre a conferência dos clientes em análise (etapa 2), mesmo sem arquivo novo.</p>", falta: "Aparece depois que a pasta é conectada." },
+  ];
+  const CAPS = [["Começo", "Conectar a pasta, abrir relatório, salvar"], ["Filtros", "Superintendência, orçados, mês e grupos"],
+                ["Abas", "O que tem em cada aba do relatório"], ["Arquivos", "PDF, prints, slides e Excel da aba Dados"]];
+  let lista = [], i = 0, luz = null, balao = null, alvoAtual = null;
+  const quadro = () => document.getElementById("quadroRelatorio");
+  const docRel = () => { try { const q = quadro(); return q && !q.hidden ? q.contentDocument : null; } catch (e) { return null; } };
+  const visivel = (el) => !!el && !el.hidden && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden";
+  function acha(p) {
+    const d = p.f ? docRel() : document;
+    if (!d) return null;
+    return Array.from(d.querySelectorAll(p.sel)).find(visivel) || null;
+  }
+  function retangulo(el, p) {
+    const r = el.getBoundingClientRect();
+    if (!p.f) return r;
+    const q = quadro().getBoundingClientRect();
+    return { left: q.left + r.left, top: q.top + r.top, width: r.width, height: r.height, right: q.left + r.right, bottom: q.top + r.bottom };
+  }
+  function abreAba(v) {
+    const t = document.querySelector(`#nav .tab[data-view="${v}"]`);
+    if (t && !t.classList.contains("active")) t.click();
+  }
+  function posiciona() {
+    if (!balao) return;
+    const p = lista[i], el = alvoAtual;
+    if (!el) { luz.classList.add("sem-alvo"); balao.style.left = Math.max(16, (innerWidth - balao.offsetWidth) / 2) + "px"; balao.style.top = Math.max(16, (innerHeight - balao.offsetHeight) / 2) + "px"; return; }
+    luz.classList.remove("sem-alvo");
+    let r = retangulo(el, p);
+    const m = 6, w = Math.min(r.width, innerWidth - 8), h = Math.min(r.height, innerHeight * .6);
+    luz.style.left = (r.left - m) + "px"; luz.style.top = (r.top - m) + "px"; luz.style.width = (w + 2 * m) + "px"; luz.style.height = (h + 2 * m) + "px";
+    const bw = balao.offsetWidth, bh = balao.offsetHeight;
+    let top = r.top + h + m + 12;
+    if (top + bh > innerHeight - 12) top = r.top - m - 12 - bh;                  // sem espaço embaixo: em cima
+    if (top < 12) top = Math.min(innerHeight - bh - 12, Math.max(12, r.top + 20)); // nem em cima: por cima do elemento
+    const left = Math.min(innerWidth - bw - 16, Math.max(16, r.left));
+    balao.style.left = left + "px"; balao.style.top = top + "px";
+  }
+  function mostra() {
+    const p = lista[i];
+    if (p.aba) abreAba(p.aba);
+    setTimeout(() => {
+      alvoAtual = acha(p);
+      const d = docRel();
+      if (d && !d.__tourRolagem) { d.__tourRolagem = true; d.addEventListener("scroll", posiciona, true); }   // rolagem dentro do relatório
+      if (alvoAtual) { try { alvoAtual.scrollIntoView({ block: "center", inline: "nearest" }); } catch (e) {} }
+      const falta = !alvoAtual ? (p.falta || (p.f ? "Aparece com a pasta conectada e o relatório carregado." : "")) : "";
+      balao.innerHTML = `<div class="tour-cap">${p.cap}</div><h3 id="tourTit">${p.t}</h3>${p.h}`
+        + (falta ? `<p class="tour-nota"><b>Neste momento:</b> ${falta}</p>` : "")
+        + `<div class="tour-pe"><span class="tour-n">${i + 1} de ${lista.length}</span>`
+        + `<button type="button" class="tour-menu">Capítulos</button>`
+        + (i ? `<button type="button" class="tour-ant">‹ Anterior</button>` : "")
+        + `<button type="button" class="tour-prox">${i < lista.length - 1 ? "Próximo ›" : "Concluir"}</button></div>`;
+      balao.querySelector(".tour-prox").focus();
+      requestAnimationFrame(posiciona);
+    }, p.aba ? 450 : 0);
+  }
+  function capitulos() {
+    alvoAtual = null; luz.classList.add("sem-alvo");
+    balao.innerHTML = `<div class="tour-cap">Como usar</div><h3 id="tourTit">Passo a passo pelo painel</h3>`
+      + "<p>O tour destaca cada botão e abre as abas para mostrar o que faz cada um. Use as setas do teclado para andar e Esc para sair.</p>"
+      + `<div class="tour-caps"><button type="button" data-cap="">▶ Do começo ao fim<small>${PASSOS.filter((p) => !p.opcional || acha(p)).length} passos</small></button>`
+      + CAPS.map(([c, d]) => `<button type="button" data-cap="${c}">${c}<small>${d}</small></button>`).join("") + "</div>"
+      + `<div class="tour-pe"><span class="tour-n"></span><button type="button" class="tour-sair">Fechar</button></div>`;
+    balao.querySelector("[data-cap]").focus();
+    requestAnimationFrame(posiciona);
+  }
+  function inicia() {
+    if (balao) return;
+    luz = document.createElement("div"); luz.className = "tour-luz sem-alvo";
+    balao = document.createElement("div"); balao.className = "tour-balao"; balao.setAttribute("role", "dialog"); balao.setAttribute("aria-labelledby", "tourTit");
+    document.body.append(luz, balao);
+    capitulos();
+  }
+  function fecha() { if (luz) luz.remove(); if (balao) balao.remove(); luz = balao = alvoAtual = null; document.getElementById("btnTour").focus(); }
+  const anda = (d) => { if (!lista.length) return; const n = i + d; if (n < 0) return; if (n >= lista.length) { fecha(); return; } i = n; mostra(); };
+  document.addEventListener("click", (e) => {
+    if (e.target.closest && e.target.closest("#btnTour")) { inicia(); return; }
+    if (!balao || !balao.contains(e.target)) return;
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.cap !== undefined) { lista = PASSOS.filter((p) => !b.dataset.cap || p.cap === b.dataset.cap); lista = lista.filter((p) => !p.opcional || acha(p)); i = 0; mostra(); }
+    else if (b.classList.contains("tour-prox")) anda(1);
+    else if (b.classList.contains("tour-ant")) anda(-1);
+    else if (b.classList.contains("tour-menu")) capitulos();
+    else if (b.classList.contains("tour-sair")) fecha();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (!balao) return;
+    if (e.key === "Escape") { e.preventDefault(); fecha(); }
+    else if (e.key === "ArrowRight" && lista.length && balao.querySelector(".tour-prox")) { e.preventDefault(); anda(1); }
+    else if (e.key === "ArrowLeft" && lista.length && balao.querySelector(".tour-prox")) { e.preventDefault(); anda(-1); }
+  });
+  addEventListener("resize", posiciona);
+  addEventListener("scroll", posiciona, true);
 })();
 </script>
 </body>
