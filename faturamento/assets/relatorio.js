@@ -41,6 +41,7 @@ function definirFiltros(parcial) {
     if (typeof planoDesenhar === 'function') planoDesenhar();
     if (typeof orcGruposDesenhar === 'function') orcGruposDesenhar();
     if (typeof varCatDesenhar === 'function') varCatDesenhar();
+    if (typeof conCatDesenhar === 'function') conCatDesenhar();
     if (typeof opDesenhar === 'function') opDesenhar();
 }
 
@@ -224,6 +225,7 @@ function filtrarPorGrupo() {
     if (typeof planoDesenhar === 'function') planoDesenhar();   // aba Plano de ação
     if (typeof orcGruposDesenhar === 'function') orcGruposDesenhar();   // aba Diretas: orçados por grupo
     if (typeof varCatDesenhar === 'function') varCatDesenhar();         // aba Análise: variação por categoria / cidade
+    if (typeof conCatDesenhar === 'function') conCatDesenhar();         // aba Análise: consumo faturado por categoria, mês a mês
     if (typeof fechDesenhar === 'function') fechDesenhar();             // aba Fechamento (segue a SUP do cabeçalho)
     if (typeof opDesenhar === 'function') opDesenhar();         // aba One page
 }
@@ -4751,6 +4753,73 @@ document.addEventListener('click', (e) => {
     const th = e.target.closest('#varCatTabela th[data-var-ord]');
     if (th) { const k = th.dataset.varOrd; varCatOrdem = { col: k, desc: varCatOrdem.col === k ? !varCatOrdem.desc : k !== 'nome' }; varCatDesenhar(); return; }
     if (e.target.closest('#varCatBaixar') && varCatLinhas) baixarPlanilha(varCatLinhas.cab, varCatLinhas.linhas, varCatLinhas.nome.replace(/[^A-Za-z0-9_-]+/g, '_') + '.xlsx');
+});
+
+// ===== Aba Análise: consumo faturado (m³) por categoria / grupo, mês a mês (dados de analises.py) =====
+// Visão (categoria, grupo ou grupo e categoria) e serviço (água / esgoto) escolhidos aqui; Superintendência e Grupo seguem o cabeçalho.
+let conCatOrdem = { col: 'nome', desc: false }, conCatLinhas = null;
+function conCatDesenhar() {
+    const d = lerJson('con-cat-dados'), tab = document.getElementById('conCatTabela');
+    if (!d || !tab) return;
+    const visao = document.getElementById('conCatVisao').value, serv = +document.getElementById('conCatServ').value;
+    const grupos = gruposFiltro(), sup = ESTADO.sup, nM = d.meses.length;
+    const okG = d.dims.g.map((g) => !grupos || grupos.has(normGrupo(g))), okS = d.dims.sup.map((x) => sup === 'TODAS' || x === sup);
+    // soma por chave (categoria, grupo ou grupo|categoria) × mês
+    const soma = new Map(), vet = () => new Array(nM).fill(0);
+    const rotG = (g) => (/^\d$/.test(g) ? '0' + g : g);                 // grupo como no resto do painel (01, 02…)
+    const add = (k, m, v) => { if (!soma.has(k)) soma.set(k, vet()); soma.get(k)[m] += v; };
+    d.linhas.forEach(([m, g, sp, ct, s, v]) => {
+        if (s !== serv || !okG[g] || !okS[sp]) return;
+        if (visao === 'cat') add(d.dims.cat[ct], m, v);
+        else if (visao === 'g') add(rotG(d.dims.g[g]), m, v);
+        else { add(rotG(d.dims.g[g]) + '\u0000', m, v); add(rotG(d.dims.g[g]) + '\u0000' + d.dims.cat[ct], m, v); }    // subtotal do grupo + categorias
+    });
+    const pct = (x) => (nM > 1 && x[nM - 2] ? x[nM - 1] / x[nM - 2] - 1 : null);
+    const valor = (o, col) => (col === 'nome' ? o.nome : col === 'pct' ? o.pct : o.vals[+col]);
+    const ordena = (lista) => { const { col, desc } = conCatOrdem;
+        return lista.sort((x, y) => { const a = valor(x, col), b = valor(y, col);
+            if (col === 'nome') { const r = String(a).localeCompare(String(b), 'pt-BR', { numeric: true }); return desc ? -r : r; }
+            return ((a == null ? -Infinity : a) - (b == null ? -Infinity : b)) * (desc ? -1 : 1); }); };
+    const mk = (nome, vals, tipo) => ({ nome, vals, pct: pct(vals), tipo });
+    let linhas;
+    if (visao === 'gc') {
+        const gs = ordena(Array.from(soma.entries()).filter(([k]) => k.endsWith('\u0000')).map(([k, v]) => mk(k.slice(0, -1), v, 'grupo')));
+        linhas = [];
+        gs.forEach((g) => {
+            linhas.push(g);
+            linhas.push(...ordena(Array.from(soma.entries()).filter(([k]) => k.startsWith(g.nome + '\u0000') && !k.endsWith('\u0000'))
+                .map(([k, v]) => mk(k.split('\u0000')[1], v, 'cat'))));
+        });
+    } else linhas = ordena(Array.from(soma.entries()).map(([k, v]) => mk(k, v, '')));
+    const totV = vet();
+    soma.forEach((v, k) => { if (visao !== 'gc' || k.endsWith('\u0000')) v.forEach((x, i) => { totV[i] += x; }); });
+    const tot = mk('Total', totV, 'total');
+    const n = (v) => (v == null ? '–' : v ? v.toLocaleString('pt-BR', { maximumFractionDigits: 0 }) : '–');
+    const pc = (v) => (v == null ? '–' : (v > 0 ? '+' : '') + (v * 100).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%');
+    const seta = (k) => (k === conCatOrdem.col ? (conCatOrdem.desc ? ' ▼' : ' ▲') : '');
+    const rotNome = visao === 'cat' ? 'Categoria' : visao === 'g' ? 'Grupo' : 'Grupo / categoria';
+    const rotPct = nM > 1 ? `Δ %<br>${garEsc(d.rotulos[nM - 1])} × ${garEsc(d.rotulos[nM - 2])}` : 'Δ %';
+    tab.tHead.innerHTML = `<tr><th class="ordenavel" data-con-ord="nome" title="Ordenar">${rotNome}${seta('nome')}</th>`
+        + d.rotulos.map((r, i) => `<th class="ordenavel num" data-con-ord="${i}" title="Ordenar">${garEsc(r)}${seta(String(i))}</th>`).join('')
+        + `<th class="ordenavel num var-delta" data-con-ord="pct" title="Ordenar">${rotPct}${seta('pct')}</th></tr>`;
+    const linha = (o) => `<tr class="${o.tipo === 'total' || o.tipo === 'grupo' ? 'dre-forte' : o.tipo === 'cat' ? 'dre-abertura' : ''}">`
+        + `<td class="dre-rotulo">${o.tipo === 'grupo' ? 'Grupo ' : ''}${garEsc(o.nome)}</td>` + o.vals.map((v) => `<td class="num">${n(v)}</td>`).join('')
+        + `<td class="num var-delta${o.pct != null && o.pct < -0.0005 ? ' var-neg' : ''}">${pc(o.pct)}</td></tr>`;
+    tab.tBodies[0].innerHTML = linhas.length ? linhas.map(linha).join('') + linha(tot)
+        : `<tr><td colspan="${nM + 2}">Sem consumo faturado para os filtros escolhidos.</td></tr>`;
+    conCatLinhas = { nome: `Consumo_faturado_${visao === 'cat' ? 'categoria' : visao === 'g' ? 'grupo' : 'grupo_categoria'}_${serv ? 'Esgoto' : 'Agua'}`,
+        cab: (visao === 'gc' ? ['Grupo', 'Categoria'] : [rotNome]).concat(d.rotulos.map((r) => `${r} (m³)`), [nM > 1 ? `Δ % ${d.rotulos[nM - 1]} × ${d.rotulos[nM - 2]}` : 'Δ %']),
+        linhas: (() => { let g = ''; return linhas.concat([tot]).map((o) => {
+            if (o.tipo === 'grupo') g = o.nome;
+            const nomes = visao === 'gc' ? (o.tipo === 'total' ? ['Total', ''] : o.tipo === 'grupo' ? [o.nome, 'Total do grupo'] : [g, o.nome]) : [o.nome];
+            return nomes.concat(o.vals.map((v) => Math.round(v * 100) / 100), [o.pct == null ? '' : Math.round(o.pct * 10000) / 10000]); }); })() };
+}
+document.addEventListener('change', (e) => { if (e.target.id === 'conCatVisao' || e.target.id === 'conCatServ') conCatDesenhar(); });
+document.addEventListener('click', (e) => {
+    if (!e.target.closest) return;
+    const th = e.target.closest('#conCatTabela th[data-con-ord]');
+    if (th) { const k = th.dataset.conOrd; conCatOrdem = { col: k, desc: conCatOrdem.col === k ? !conCatOrdem.desc : k !== 'nome' }; conCatDesenhar(); return; }
+    if (e.target.closest('#conCatBaixar') && conCatLinhas) baixarPlanilha(conCatLinhas.cab, conCatLinhas.linhas, conCatLinhas.nome.replace(/[^A-Za-z0-9_-]+/g, '_') + '.xlsx');
 });
 
 // ===== Aba Fechamento: números do BI (print colado e lido por OCR, conferido antes de salvar) =====
