@@ -498,7 +498,7 @@ body.sem-pasta #btnPasta, body.sem-pasta #btnLimparCache { display: none; }
 <header class="top">
   <div class="top-linha">
     <div>
-      <div class="eyebrow">Águas do Rio • Relatório Executivo <span class="versao-nuvem"><span class="versao" id="versao">v191</span><button type="button" class="nuvem nuvem-erro" id="nuvem" title="Sem pasta conectada: as alterações ficam só neste navegador" aria-label="Situação do salvamento na nuvem"></button><span class="nuvem-msg" id="nuvemMsg" role="status" aria-live="polite"></span></span></div>
+      <div class="eyebrow">Águas do Rio • Relatório Executivo <span class="versao-nuvem"><span class="versao" id="versao">v192</span><button type="button" class="nuvem nuvem-erro" id="nuvem" title="Sem pasta conectada: as alterações ficam só neste navegador" aria-label="Situação do salvamento na nuvem"></button><span class="nuvem-msg" id="nuvemMsg" role="status" aria-live="polite"></span></span></div>
       <h1 id="titulo">Análise de Faturamento — Água e Esgoto</h1>
     </div>
     <div class="filtros" id="filtros">
@@ -713,7 +713,7 @@ body.sem-pasta #btnPasta, body.sem-pasta #btnLimparCache { display: none; }
 <script src="faturamento/assets/tarifa.js"></script>
 <script>
 (() => {
-  const VERSAO_SITE = "v191-20261201"; // muda a cada alteração: o selo do cabeçalho é derivado daqui
+  const VERSAO_SITE = "v192-20261201"; // muda a cada alteração: o selo do cabeçalho é derivado daqui
   try { document.getElementById("versao").textContent = VERSAO_SITE.split("-")[0]; } catch (e) {}
   const EXTENSOES = [".csv", ".xlsx", ".xls"];
   const SAIDAS = {
@@ -2368,6 +2368,7 @@ body.sem-pasta #btnPasta, body.sem-pasta #btnLimparCache { display: none; }
     if (!d) return null;
     return Array.from(d.querySelectorAll(p.sel)).find(visivel) || null;
   }
+  const existe = (p) => { const d = p.f ? docRel() : document; return !!(d && d.querySelector(p.sel)); };   // passo opcional: o elemento existe neste painel
   function retangulo(el, p) {
     const r = el.getBoundingClientRect();
     if (!p.f) return r;
@@ -2416,7 +2417,7 @@ body.sem-pasta #btnPasta, body.sem-pasta #btnLimparCache { display: none; }
     alvoAtual = null; luz.classList.add("sem-alvo");
     balao.innerHTML = `<div class="tour-cap">Como usar</div><h3 id="tourTit">Passo a passo pelo painel</h3>`
       + "<p>O tour destaca cada botão e abre as abas para mostrar o que faz cada um. Use as setas do teclado para andar e Esc para sair.</p>"
-      + `<div class="tour-caps"><button type="button" data-cap="">▶ Do começo ao fim<small>${PASSOS.filter((p) => !p.opcional || acha(p)).length} passos</small></button>`
+      + `<div class="tour-caps"><button type="button" data-cap="">▶ Do começo ao fim<small>${PASSOS.filter((p) => !p.opcional || existe(p)).length} passos</small></button>`
       + CAPS.map(([c, d]) => `<button type="button" data-cap="${c}">${c}<small>${d}</small></button>`).join("") + "</div>"
       + `<div class="tour-pe"><span class="tour-n"></span><button type="button" class="tour-sair">Fechar</button></div>`;
     balao.querySelector("[data-cap]").focus();
@@ -2435,7 +2436,7 @@ body.sem-pasta #btnPasta, body.sem-pasta #btnLimparCache { display: none; }
     if (e.target.closest && e.target.closest("#btnTour")) { inicia(); return; }
     if (!balao || !balao.contains(e.target)) return;
     const b = e.target.closest("button"); if (!b) return;
-    if (b.dataset.cap !== undefined) { lista = PASSOS.filter((p) => !b.dataset.cap || p.cap === b.dataset.cap); lista = lista.filter((p) => !p.opcional || acha(p)); i = 0; mostra(); }
+    if (b.dataset.cap !== undefined) { lista = PASSOS.filter((p) => !b.dataset.cap || p.cap === b.dataset.cap); lista = lista.filter((p) => !p.opcional || existe(p)); i = 0; mostra(); }
     else if (b.classList.contains("tour-prox")) anda(1);
     else if (b.classList.contains("tour-ant")) anda(-1);
     else if (b.classList.contains("tour-menu")) capitulos();
