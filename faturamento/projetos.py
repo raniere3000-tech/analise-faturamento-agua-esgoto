@@ -11,7 +11,7 @@ Regras:
     em "Sem projeto identificado" (soma da classe não muda);
   - só as classes de regras.json "projetos_classes" abrem por frente (cortes, religações, fiscalização); a frente da O.S.
     precisa estar na lista da classe. Mais de uma O.S. compatível no mês: vale a mais recente;
-  - projeto = coluna Projeto da tabela (se houver) ou a própria frente; orçado = linha do RF com o mesmo nome do projeto.
+  - projeto = coluna Projeto da tabela (se houver), a linha do RF de regras.json "projetos_rf" ou a própria frente; orçado = linha do RF com o mesmo nome do projeto.
 """
 import html
 import json
@@ -77,8 +77,10 @@ def processa_frentes(caminho, aba=0):
     k = _chaves(df.columns)
     grupo = k.get("GRUPODEEQUIPES") or k.get("GRUPODEEQUIPE")
     t = pd.DataFrame({"grupo": df[grupo].astype(str).str.strip().str.upper(), "frente": df[k["FRENTEDESERVICOS"]].astype(str).str.strip()})
-    t["projeto"] = df[k["PROJETO"]].astype(str).str.strip() if "PROJETO" in k else t["frente"]
-    t.loc[t["projeto"].isin(["", "nan", "None"]), "projeto"] = t["frente"]
+    rf = {chave_texto(f): p for f, p in (REGRAS.get("projetos_rf") or {}).items()}     # frente → linha do RF (regras.json)
+    padrao = t["frente"].map(lambda f: rf.get(chave_texto(f), f))
+    t["projeto"] = df[k["PROJETO"]].astype(str).str.strip() if "PROJETO" in k else padrao
+    t.loc[t["projeto"].isin(["", "nan", "None"]), "projeto"] = padrao
     t = t[~t["grupo"].isin(["", "NAN", "NONE"]) & ~t["frente"].isin(["", "nan", "None"])]
     return t.drop_duplicates("grupo").reset_index(drop=True)
 
@@ -110,9 +112,7 @@ def _le_tres_colunas(caminho, aba=0):
             wb.close()
         if idx is None:
             raise ValueError("cabeçalho com Recurso, Matrícula e Data não encontrado")
-        df = pd.DataFrame(linhas, columns=["recurso", "lig", "data"])
-        df["data"] = df["data"].map(lambda v: v.strftime("%d/%m/%Y") if hasattr(v, "strftime") else v)
-        return df
+        return pd.DataFrame(linhas, columns=["recurso", "lig", "data"])
     if os.path.splitext(caminho)[1].lower() == ".xls":
         from .leitura import le_dataframe
         d = le_dataframe(caminho, sheet_name=aba)
@@ -133,14 +133,64 @@ def _le_tres_colunas(caminho, aba=0):
     raise ValueError("cabeçalho com Recurso, Matrícula e Data não encontrado")
 
 
+_FORMATOS_DATA = ("%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M", "%d/%m/%Y", "%d/%m/%y %H:%M:%S", "%d/%m/%y %H:%M", "%d/%m/%y",
+                  "%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d", "%d-%m-%Y", "%d.%m.%Y", "%Y/%m/%d")
+
+
+def _data(valor):
+    """Data da atividade como vier do export: data do Excel, número de série do Excel ou texto (dd/mm/aaaa, dd/mm/aa,
+    aaaa-mm-dd, com ou sem hora). None se não der."""
+    import datetime as dt
+    if valor is None:
+        return None
+    if isinstance(valor, dt.datetime):
+        return valor
+    if isinstance(valor, dt.date):
+        return dt.datetime(valor.year, valor.month, valor.day)
+    t = str(valor).strip()
+    try:
+        n = float(t.replace(",", "."))
+        return dt.datetime(1899, 12, 30) + dt.timedelta(days=n) if 20000 < n < 80000 else None
+    except ValueError:
+        pass
+    for f in _FORMATOS_DATA:
+        try:
+            return dt.datetime.strptime(t, f)
+        except ValueError:
+            continue
+    return None
+
+
+def _data_do_nome(caminho):
+    """Data do nome do export diário (Atividades-INTERIOR_01_12_26.xlsx → 01/12/2026), ou None."""
+    import datetime as dt
+    import os
+    import re
+    m = re.search(r"(?<!\d)(\d{1,2})[_\-.](\d{1,2})[_\-.](\d{4}|\d{2})(?!\d)", os.path.basename(caminho))
+    if not m:
+        return None
+    d, mes, a = (int(x) for x in m.groups())
+    try:
+        return dt.datetime(a + 2000 if a < 100 else a, mes, d)
+    except ValueError:
+        return None
+
+
 def processa_atividades(caminho, aba=0):
-    """Só o que o cruzamento usa: ligação, mês (MM/AAAA), data e o Recurso. O arquivo tem centenas de colunas."""
-    from .leitura import padroniza_referencia
+    """Só o que o cruzamento usa: ligação, mês (MM/AAAA), data e o Recurso. O arquivo tem centenas de colunas.
+    Data que não der para ler fica com a data do nome do arquivo (o export é diário)."""
     df = _le_tres_colunas(caminho, aba)
+    unicos = pd.unique(df["data"])
+    mapa = {}
+    for v in unicos:
+        mapa[v if v == v else None] = _data(v if v == v else None)
+    quando = df["data"].map(lambda v: mapa.get(v if v == v else None))
+    padrao = _data_do_nome(caminho)
+    if padrao is not None:
+        quando = quando.map(lambda d: padrao if d is None else d)
     t = pd.DataFrame({"lig": _lig(df["lig"]), "recurso": df["recurso"].astype(str).str.strip().str.upper(),
-                      "data": df["data"].astype(str).str.strip()})
-    t["ref"] = padroniza_referencia(t["data"].str.slice(0, 10))
-    t["quando"] = pd.to_datetime(t["data"], errors="coerce", dayfirst=True)
+                      "quando": pd.to_datetime(quando, errors="coerce")})
+    t["ref"] = t["quando"].dt.strftime("%m/%Y")
     t = t[(t["lig"] != "") & t["ref"].notna()]
     return t[["lig", "ref", "recurso", "quando"]].reset_index(drop=True)
 
@@ -266,8 +316,9 @@ def quadro_html(ctx, sup, ref):
     if av is None or not len(av):
         return ""
     fontes, _ = _fontes(ctx)
-    sups = [f for f in fontes if (ctx.orcado.get(f) or {}).get("tipo") == "sup"]
-    fonte = (sups or fontes or [None])[0]
+    projs = [p for p in av["__projeto"].unique() if p != SEM_PROJETO]
+    com_linha = [f for f in fontes if any(_orcado_projeto(ctx, f, sup, ref, p) is not None for p in projs)]
+    fonte = (com_linha or fontes or [None])[0]        # o RF que tem as linhas dos projetos (ex.: RF3), RFs antes do RF SUP
     lig = _lig(av["N. da Ligacao"])
     total_v = float(av["Valor Parcela"].sum())
     g = av.assign(__l=lig).groupby("__projeto").agg(v=("Valor Parcela", "sum"), n=("__l", "nunique"))

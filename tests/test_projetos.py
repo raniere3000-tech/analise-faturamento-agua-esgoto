@@ -55,8 +55,10 @@ def test_arquivos_reconhecidos_pelas_colunas(sessao):
 def test_cada_evento_ganha_a_frente_da_equipe_e_a_soma_bate_com_a_classe(sessao):
     ctx = sessao.ctx
     av = ctx.avulso[ctx.avulso["Referencia"] == ctx.ref_atual]
-    assert set(av.loc[av["Classe"] == "CORTE", "__projeto"].dropna()) <= {"Corte", "Sem projeto identificado"}
-    assert set(av.loc[av["Classe"] == "RELIGAÇÃO", "__projeto"].dropna()) <= {"Auto Religação", "Sem projeto identificado"}
+    # projeto = linha do RF (regras.json "projetos_rf"); a frente continua guardada
+    assert set(av.loc[av["Classe"] == "CORTE", "__projeto"].dropna()) <= {"Corte e Religa", "Sem projeto identificado"}
+    assert set(av.loc[av["Classe"] == "RELIGAÇÃO", "__projeto"].dropna()) <= {"Corte e Religa", "Sem projeto identificado"}
+    assert set(av.loc[av["Classe"] == "CORTE", "__frente"].dropna()) <= {"Corte", "Sem projeto identificado"}
     assert (av.loc[av["Classe"] == "CORTE", "__equipe"].dropna() != "RIOLTRLT").all()      # leitura não leva corte
     assert av.loc[~av["Classe"].isin(["CORTE", "RELIGAÇÃO", "SANÇÃO"]), "__projeto"].isna().all()   # ligações etc. sem abertura
     real = dre._indiretas_mes(ctx, dre.TODAS, ctx.ref_atual)
@@ -144,3 +146,33 @@ def test_excel_de_sistema_fora_do_padrao(tmp_path, variante):
     r = _classifica_um(str(caminho), caminho.name)
     assert (r["tipo"], r["aba"]) == ("atividades", "Atividades")
     assert processa_atividades(str(caminho), "Atividades")["lig"].tolist() == ["10"]
+
+
+def test_orcado_do_projeto_na_dre_pela_linha_do_rf(sessao):
+    """Fiscalização de ativos → linha "Fiscalização de Ativos" do RF, mostrada na sub-linha da DRE."""
+    from faturamento.projetos import linhas_dre
+    ctx = sessao.ctx
+    fonte = next(iter(ctx.orcado))
+    d = ctx.orcado[fonte]["dados"]
+    extra = pd.DataFrame({"Sup": [d["Sup"].iloc[0]], "Rubrica": ["Fiscalização de Ativos"], "Referencia": [ctx.ref_atual], "Valor": [44460.0]})
+    ctx.orcado[fonte]["dados"] = pd.concat([d, extra], ignore_index=True)
+    try:
+        sub = {p: o for p, o, _ in linhas_dre(ctx, dre.TODAS, ctx.ref_atual, "SANÇÃO", [fonte])}
+        assert sub["Fiscalização de Ativos"][fonte] == pytest.approx(44460.0)
+    finally:
+        ctx.orcado[fonte]["dados"] = d
+
+
+@pytest.mark.parametrize("data", ["01/12/26", "01/12/2026 08:30", "2026-12-01", 46357, None])
+def test_data_das_atividades_em_qualquer_formato(tmp_path, data):
+    """Data como texto com ano de 2 dígitos, número do Excel ou vazia: o mês sai da data ou do nome do export diário."""
+    from openpyxl import Workbook
+    from faturamento.projetos import processa_atividades
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["Recurso", "Cód. Protocolo Origem", "Matrícula", "Data", "Janela de Serviço", "Janela de Serviço"])
+    ws.append(["RIOCERLT 01", 9, 123456, data, None, None])
+    caminho = tmp_path / "Atividades-INTERIOR_01_12_26 (3).xlsx"
+    wb.save(caminho)
+    t = processa_atividades(str(caminho), ws.title)
+    assert t[["lig", "ref"]].values.tolist() == [["123456", "12/2026"]]
