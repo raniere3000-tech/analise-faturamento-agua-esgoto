@@ -5334,3 +5334,29 @@ async function gerarSlides(semDiv) {
     printAviso(r && r.erro ? r.erro : `Slides baixados: ${spec.slides.length} slide(s) no modelo da apresentação.`, 7000);
     return spec;
 }
+
+// ===== Faturamento por projeto (frente de serviço) =====
+// DRE: a chave "Abrir por projeto" mostra/esconde as sub-linhas dos projetos (preferência deste navegador).
+// Indiretas: clicar no projeto abre as equipes dele.
+const DRE_PROJ_LS = 'faturamento_dre_projeto';
+function dreProjetoAplica() {
+    let aberto = true; try { aberto = localStorage.getItem(DRE_PROJ_LS) !== '0'; } catch (e) { /* sem armazenamento */ }
+    document.querySelectorAll('.dre-proj-sel').forEach((c) => { c.checked = aberto; });
+    document.querySelectorAll('#view-dre table.tabela-dre').forEach((t) => t.classList.toggle('sem-projeto', !aberto));
+}
+document.addEventListener('change', (e) => {
+    if (!e.target.classList || !e.target.classList.contains('dre-proj-sel')) return;
+    try { localStorage.setItem(DRE_PROJ_LS, e.target.checked ? '1' : '0'); } catch (er) { /* ignora */ }
+    dreProjetoAplica();
+});
+function projAlterna(tr) {
+    const i = tr.dataset.proj, tab = tr.closest('table'), abrir = tr.querySelector('.dre-rotulo').textContent.startsWith('▸');
+    tab.querySelectorAll(`tr.proj-equipe[data-de="${i}"]`).forEach((x) => { x.hidden = !abrir; });
+    const r = tr.querySelector('.dre-rotulo'); r.textContent = r.textContent.replace(/^[▸▾] /, abrir ? '▾ ' : '▸ ');
+}
+document.addEventListener('click', (e) => { const tr = e.target.closest && e.target.closest('.proj-tabela tr.proj-linha[tabindex]'); if (tr) projAlterna(tr); });
+document.addEventListener('keydown', (e) => {
+    const tr = (e.key === 'Enter' || e.key === ' ') && e.target.closest && e.target.closest('.proj-tabela tr.proj-linha[tabindex]');
+    if (tr) { e.preventDefault(); projAlterna(tr); }
+});
+document.addEventListener('DOMContentLoaded', dreProjetoAplica);

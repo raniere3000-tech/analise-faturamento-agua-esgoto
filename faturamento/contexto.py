@@ -20,6 +20,8 @@ class Contexto:
     orcado: dict = field(default_factory=dict)   # {"rf": {arquivo, dados}, "sup": {...}} (None se não houver)
     tarifa: dict = None                    # estrutura tarifária da análise (faixas, minimos, fonte) — tarifa.define_tarifa
     orcado_eventos: pd.DataFrame = None    # eventos faturados do orçado SUP: Sup, Rubrica, Referencia, Valor (quantidade), Arquivo
+    frentes: pd.DataFrame = None           # Grupo de equipes × Frente de Serviços (× Projeto): grupo, frente, projeto
+    atividades: pd.DataFrame = None        # O.S. executadas: lig, ref (MM/AAAA), recurso, quando
 
     # Meses comparados (preenchidos em `define_referencias`)
     ref_atual: str = ""

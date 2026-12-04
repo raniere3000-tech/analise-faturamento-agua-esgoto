@@ -149,6 +149,17 @@ def monta_base(ctx):
         if len(longo):
             eventos.append(_padroniza_sup(longo).assign(Arquivo=nome_relativo(caminho, ctx.pasta)))
     ctx.orcado_eventos = pd.concat(eventos, ignore_index=True) if eventos else None
+    # faturamento por projeto: tabela de frentes e atividades executadas (projetos.py)
+    from .projetos import processa_atividades, processa_frentes
+    frentes = [cache_arquivos.memo(c, f"processa_frentes_{a}", lambda c=c, a=a: processa_frentes(c, a)) for c, a in ctx.classificacao.get("frentes", [])]
+    ctx.frentes = pd.concat(frentes, ignore_index=True).drop_duplicates("grupo") if frentes else None
+    ativ = [cache_arquivos.memo(c, f"processa_atividades_{a}", lambda c=c, a=a: processa_atividades(c, a)) for c, a in ctx.classificacao.get("atividades", [])]
+    ctx.atividades = pd.concat(ativ, ignore_index=True).drop_duplicates() if ativ else None
+    ctx.bases_projetos = ([{"tipo": "Frentes de serviço", "arquivo": nome_relativo(c, ctx.pasta), "linhas": len(d), "periodo": "",
+                            "extra": f"{d['frente'].nunique()} frentes"} for (c, _), d in zip(ctx.classificacao.get("frentes", []), frentes)]
+                          + [{"tipo": "Atividades executadas", "arquivo": nome_relativo(c, ctx.pasta), "linhas": len(d),
+                              "periodo": ", ".join(sorted(d["ref"].dropna().unique(), key=lambda r: (r[3:], r[:2])))}
+                             for (c, _), d in zip(ctx.classificacao.get("atividades", []), ativ)])
     # estrutura tarifária: planilha da pasta (a mais recente, se houver mais de uma) ou o padrão do regras.json
     from .tarifa import define_tarifa, processa_tarifa
     lida, arq_tarifa = None, ""
@@ -182,6 +193,7 @@ def monta_base(ctx):
             "extra": f"{len(canc)} linhas de cancelamento"} for c, (f, canc) in zip(ctx.classificacao["fatura"], faturas_cc)]
         + [{"tipo": "Serviço avulso", "arquivo": nome_relativo(c, ctx.pasta), "linhas": len(a), "periodo": periodo(a["Referencia"])}
            for c, a in zip(ctx.classificacao["avulso"], avulsos)]
+        + ctx.bases_projetos
     )
 
     cronogramas = _processa_lista(progresso, ctx.classificacao["cronograma"], processa_cronograma, 40, 45, "Processando cronogramas")
