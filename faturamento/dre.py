@@ -148,6 +148,10 @@ def prepara(ctx):
     from .projetos import atribui, resumo_leitura
     atribui(ctx)                                      # faturamento por projeto (equipe que executou a O.S.)
     r = resumo_leitura(ctx)
+    if r and r.get("eventos") and not r.get("achados"):
+        avisos.append("Faturamento por projeto: nenhum evento de cortes, religações ou fiscalização achou a O.S. no mesmo mês. Confira se "
+                      "a Matrícula das atividades é o mesmo número da ligação do serviço avulso e se as datas das atividades são do mês "
+                      f"do faturamento (atividades lidas: {r['atividades']}; meses: {r['meses'] or '—'}).")
     if r and r["recursos_sem_frente"]:
         avisos.append("Recursos das atividades sem grupo na tabela de frentes (não entram no faturamento por projeto): "
                       + ", ".join(r["recursos_sem_frente"][:10]) + (" …" if len(r["recursos_sem_frente"]) > 10 else ""))
@@ -470,11 +474,16 @@ def tabela_dre(ctx, sup, ref):
         if chave is None:
             linhas.append(f'<tr class="dre-vazia"><td colspan="{ncol}"></td></tr>')
         else:
-            linhas.append(_linha_dre(rotulo, formato, negrito, {f: orc[f].get(chave) for f in fontes}, real.get(chave),
-                                     chave == "canc", fontes, combos))
-            if chave in DRE_PROJETO:                  # abertura por projeto (frente de serviço) da classe
-                for proj, orc_p, real_p in linhas_dre(ctx, sup, ref, DRE_PROJETO[chave], fontes):
-                    linhas.append(_linha_dre(proj, "moeda", False, orc_p, real_p, False, fontes, combos, "dre-projeto"))
+            linha = _linha_dre(rotulo, formato, negrito, {f: orc[f].get(chave) for f in fontes}, real.get(chave),
+                               chave == "canc", fontes, combos)
+            subs = linhas_dre(ctx, sup, ref, DRE_PROJETO[chave], fontes) if chave in DRE_PROJETO else []
+            if subs:                                  # acordeão: a classe abre os projetos (frente de serviço) ao clicar
+                linha = (linha.replace('<tr class="', f'<tr data-acord="{chave}" tabindex="0" aria-expanded="false" class="dre-acord ', 1)
+                         .replace('<td class="dre-rotulo">', '<td class="dre-rotulo"><span class="acord-seta">▸</span> ', 1))
+            linhas.append(linha)
+            for proj, orc_p, real_p in subs:
+                linhas.append(_linha_dre(proj, "moeda", False, orc_p, real_p, False, fontes, combos, "dre-projeto")
+                              .replace('<tr class="dre-projeto">', f'<tr class="dre-projeto" data-de="{chave}" hidden>', 1))
     return ('<div class="tabela-wrap"><table class="tabela-dre">' + _cabecalho(ctx, "Projeto/Linha", fontes, combos, ref)
             + "<tbody>" + "".join(linhas) + "</tbody></table></div>")
 
@@ -501,9 +510,10 @@ def gera_aba_dre_html(ctx):
     nota = ("Orçado: " + " · ".join(arquivos)) if arquivos else "Sem planilhas de orçado na pasta"
     from .projetos import tem_projetos
     # faturamento por projeto: chave que abre/fecha as sub-linhas dos projetos nas indiretas (relatorio.js, dreProjeto)
-    chave = ('<label class="dre-proj-chave"><input type="checkbox" class="dre-proj-sel" checked> <b>Abrir por projeto</b> '
-             '<small>(cortes, religações e fiscalização abertos pela frente de serviço da equipe que executou a O.S.; '
-             'orçado = linha do RF com o nome do projeto)</small></label>') if tem_projetos(ctx) else ""
+    chave = ('<p class="nota-secao dre-proj-nota"><b>Por projeto:</b> clique em <b>▸ RI Cortes/Recorte</b>, <b>▸ RI Religações</b> ou '
+             '<b>▸ RI Fiscalização</b> para abrir as frentes de serviço (equipe que executou a O.S.); orçado = linha do RF com o nome do projeto. '
+             '<button type="button" class="btn-just dre-acord-todos" data-abrir="1">Abrir todas</button> '
+             '<button type="button" class="btn-just dre-acord-todos" data-abrir="0">Fechar todas</button></p>') if tem_projetos(ctx) else ""
     blocos = []
     for ref in lista_meses(ctx):
         for sup in lista_sups(ctx):

@@ -25,7 +25,7 @@ NOMES_CRONOGRAMA = {"GRUPO": "Grupo", "DATADALEITURA": "Data da Leitura", "DATAL
                     "QTSDIAS": "Qts. Dias", "QTDDIAS": "Qts. Dias", "QTDEDIAS": "Qts. Dias", "QTDIAS": "Qts. Dias",
                     "QUANTIDADEDIAS": "Qts. Dias", "QUANTIDADEDEDIAS": "Qts. Dias", "DIASDELEITURA": "Qts. Dias"}
 _CHAVES_CONHECIDAS = ({chave_texto(c) for c in CABECALHOS_CONHECIDOS} | set(NOMES_CRONOGRAMA)
-                      | {"RECURSO", "MATRICULA", "GRUPODEEQUIPES", "FRENTEDESERVICOS"})        # atividades e tabela de frentes
+                      | {"RECURSO", "MATRICULA", "GRUPODEEQUIPES", "GRUPODEEQUIPE", "FRENTEDESERVICOS"})        # atividades e tabela de frentes
 
 
 def _texto_csv(caminho, limite=None):
@@ -69,7 +69,9 @@ def detecta_linha_cabecalho(caminho, sheet_name=0, max_linhas=30):
         else:
             linhas = _texto_csv(caminho, BYTES_CABECALHO).splitlines()[:max_linhas]
             # linhas de título têm menos colunas que o cabeçalho: lê linha a linha para não quebrar o parser
-            df_raw = pd.DataFrame([[c.strip().strip('"') for c in l.split(";")] for l in linhas])
+            # (export com vírgula ou tab, como o das atividades de campo: separador = o que mais aparece na linha)
+            df_raw = pd.DataFrame([[c.strip().strip('"') for c in l.split(max((";", ",", "\t"), key=l.count) if l.count(";") == 0 else ";")]
+                                   for l in linhas])
     except ERROS_LEITURA:
         return None
     return _linha_cabecalho(df_raw)
@@ -516,6 +518,10 @@ def _classifica_um(caminho, nome):
                 tipo = identifica_tipo(df_head.columns, nome)
                 if tipo != "desconhecido":
                     return {"tipo": tipo, "aba": 0}
+            from .projetos import tipo_csv_projetos          # atividades / frentes exportadas com vírgula ou tab
+            tipo = tipo_csv_projetos(caminho)
+            if tipo:
+                return {"tipo": tipo, "aba": 0}
     except Exception as exc:   # um arquivo ilegível é ignorado, mas listado com o motivo
         print(f"   ⚠️ {nome} ignorado: não foi possível ler ({exc})")
         return {"motivo": f"não foi possível ler: {exc}", "erro": True}

@@ -5336,27 +5336,29 @@ async function gerarSlides(semDiv) {
 }
 
 // ===== Faturamento por projeto (frente de serviço) =====
-// DRE: a chave "Abrir por projeto" mostra/esconde as sub-linhas dos projetos (preferência deste navegador).
+// DRE: acordeão — a linha da classe (▸ RI Cortes/Recorte…) abre e fecha os projetos dela; "Abrir todas" / "Fechar todas".
 // Indiretas: clicar no projeto abre as equipes dele.
-const DRE_PROJ_LS = 'faturamento_dre_projeto';
-function dreProjetoAplica() {
-    let aberto = true; try { aberto = localStorage.getItem(DRE_PROJ_LS) !== '0'; } catch (e) { /* sem armazenamento */ }
-    document.querySelectorAll('.dre-proj-sel').forEach((c) => { c.checked = aberto; });
-    document.querySelectorAll('#view-dre table.tabela-dre').forEach((t) => t.classList.toggle('sem-projeto', !aberto));
+function dreAcord(tr, abrir) {
+    const tab = tr.closest('table'), k = tr.dataset.acord;
+    if (abrir === undefined) abrir = tr.getAttribute('aria-expanded') !== 'true';
+    tab.querySelectorAll(`tr.dre-projeto[data-de="${k}"]`).forEach((x) => { x.hidden = !abrir; });
+    tr.setAttribute('aria-expanded', abrir ? 'true' : 'false');
+    const s = tr.querySelector('.acord-seta'); if (s) s.textContent = abrir ? '▾' : '▸';
 }
-document.addEventListener('change', (e) => {
-    if (!e.target.classList || !e.target.classList.contains('dre-proj-sel')) return;
-    try { localStorage.setItem(DRE_PROJ_LS, e.target.checked ? '1' : '0'); } catch (er) { /* ignora */ }
-    dreProjetoAplica();
-});
 function projAlterna(tr) {
     const i = tr.dataset.proj, tab = tr.closest('table'), abrir = tr.querySelector('.dre-rotulo').textContent.startsWith('▸');
     tab.querySelectorAll(`tr.proj-equipe[data-de="${i}"]`).forEach((x) => { x.hidden = !abrir; });
     const r = tr.querySelector('.dre-rotulo'); r.textContent = r.textContent.replace(/^[▸▾] /, abrir ? '▾ ' : '▸ ');
 }
-document.addEventListener('click', (e) => { const tr = e.target.closest && e.target.closest('.proj-tabela tr.proj-linha[tabindex]'); if (tr) projAlterna(tr); });
-document.addEventListener('keydown', (e) => {
-    const tr = (e.key === 'Enter' || e.key === ' ') && e.target.closest && e.target.closest('.proj-tabela tr.proj-linha[tabindex]');
-    if (tr) { e.preventDefault(); projAlterna(tr); }
+document.addEventListener('click', (e) => {
+    if (!e.target.closest) return;
+    const a = e.target.closest('tr.dre-acord'); if (a) { dreAcord(a); return; }
+    const t = e.target.closest('.dre-acord-todos');
+    if (t) { const card = t.closest('.card'); card.querySelectorAll('tr.dre-acord').forEach((x) => dreAcord(x, t.dataset.abrir === '1')); return; }
+    const tr = e.target.closest('.proj-tabela tr.proj-linha[tabindex]'); if (tr) projAlterna(tr);
 });
-document.addEventListener('DOMContentLoaded', dreProjetoAplica);
+document.addEventListener('keydown', (e) => {
+    if ((e.key !== 'Enter' && e.key !== ' ') || !e.target.closest) return;
+    const a = e.target.closest('tr.dre-acord'); if (a) { e.preventDefault(); dreAcord(a); return; }
+    const tr = e.target.closest('.proj-tabela tr.proj-linha[tabindex]'); if (tr) { e.preventDefault(); projAlterna(tr); }
+});
