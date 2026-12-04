@@ -1,0 +1,89 @@
+# -*- coding: utf-8 -*-
+"""Faturamento por projeto: cada evento faturado do serviço avulso ganha a frente da equipe que executou a O.S."""
+import os
+
+import pandas as pd
+import pytest
+
+from dados_sinteticos import gera_pasta
+from faturamento import Sessao, dre
+from faturamento.config import CLASSE_INDIRETA_POR_RUBRICA, chave_texto
+
+EQUIPE = {"CORTE": "RIOCERLT 01", "RELIGAÇÃO": "RIOWEB", "SANÇÃO": "RIOFSCLT02"}
+
+
+@pytest.fixture(scope="module")
+def sessao(tmp_path_factory):
+    destino = tmp_path_factory.mktemp("projetos") / "dados"
+    gera_pasta(str(destino), com_dre=True)
+    av = pd.read_csv(os.path.join(destino, "Servico avulso 09-2026.csv"), sep=";", encoding="utf-8-sig", dtype=str)
+    meses = {"ago/26": "08/2026", "set/26": "09/2026"}
+    linhas = []
+    for i, r in av.iterrows():
+        cl = CLASSE_INDIRETA_POR_RUBRICA.get(chave_texto(r["Rubrica"]))
+        if cl not in EQUIPE or i % 5 == 0:                 # 1 em 5 sem O.S.: vai para "Sem projeto identificado"
+            continue
+        mm, aa = meses[r["Referencia de Leitura"]].split("/")
+        linhas.append({"Recurso": EQUIPE[cl], "Matrícula": "00" + r["N. da Ligacao"], "Data": f"12/{mm}/{aa}",
+                       "Status da Atividade": "Concluída", "Tipo de Atividade": cl})
+        if i % 7 == 0:                                     # outra O.S. no mês, de frente incompatível: não pode levar o valor
+            linhas.append({"Recurso": "RIOLTRLT", "Matrícula": r["N. da Ligacao"], "Data": f"20/{mm}/{aa}",
+                           "Status da Atividade": "Concluída", "Tipo de Atividade": "LEITURA"})
+    linhas.append({"Recurso": "EQUIPEXYZ", "Matrícula": "1", "Data": "01/09/2026", "Status da Atividade": "Concluída", "Tipo de Atividade": "X"})
+    pd.DataFrame(linhas).to_csv(os.path.join(destino, "Atividades executadas.csv"), sep=";", index=False, encoding="utf-8-sig")
+    pd.DataFrame({"Grupo de equipes": ["RIOWEB", "RIOCERLT", "RIOFSCLT", "RIOLTRLT"],
+                  "Frente de Serviços": ["Auto Religação", "Corte", "Fiscalização de ativos", "Leitura"]}).to_csv(
+        os.path.join(destino, "Equipes.csv"), sep=";", index=False, encoding="utf-8-sig")
+    s = Sessao(str(destino), progresso=lambda p, t: None)
+    s.preparar()
+    s.continuar()
+    return s
+
+
+def test_arquivos_reconhecidos_pelas_colunas(sessao):
+    c = sessao.ctx.classificacao
+    assert len(c["frentes"]) == 1 and len(c["atividades"]) == 1
+    assert sessao.ctx.frentes["grupo"].tolist()[:2] == ["RIOWEB", "RIOCERLT"]
+    assert sessao.ctx.atividades["lig"].str.startswith("0").sum() == 0          # matrícula sem zeros à esquerda
+    assert any("EQUIPEXYZ" in a for a in sessao.ctx.avisos_dre)                   # recurso sem grupo vira aviso
+
+
+def test_cada_evento_ganha_a_frente_da_equipe_e_a_soma_bate_com_a_classe(sessao):
+    ctx = sessao.ctx
+    av = ctx.avulso[ctx.avulso["Referencia"] == ctx.ref_atual]
+    assert set(av.loc[av["Classe"] == "CORTE", "__projeto"].dropna()) <= {"Corte", "Sem projeto identificado"}
+    assert set(av.loc[av["Classe"] == "RELIGAÇÃO", "__projeto"].dropna()) <= {"Auto Religação", "Sem projeto identificado"}
+    assert (av.loc[av["Classe"] == "CORTE", "__equipe"].dropna() != "RIOLTRLT").all()      # leitura não leva corte
+    assert av.loc[~av["Classe"].isin(["CORTE", "RELIGAÇÃO", "SANÇÃO"]), "__projeto"].isna().all()   # ligações etc. sem abertura
+    real = dre._indiretas_mes(ctx, dre.TODAS, ctx.ref_atual)
+    from faturamento.projetos import linhas_dre
+    sem = 0
+    for cl in ("CORTE", "RELIGAÇÃO", "SANÇÃO"):
+        sub = linhas_dre(ctx, dre.TODAS, ctx.ref_atual, cl, [])
+        assert sum(v for _, _, v in sub) == pytest.approx(real[cl][1])
+        assert all(p != "Sem projeto identificado" for p, _, _ in sub[:-1])           # "Sem projeto" sempre por último
+        sem += sum(1 for p, _, _ in sub if p == "Sem projeto identificado")
+    assert sem >= 1
+
+
+def test_dre_e_indiretas_mostram_os_projetos(sessao):
+    html = open(sessao.caminho_html, encoding="utf-8").read()
+    dre_v = html[html.index('id="view-dre"'):html.index('id="view-fechamento"')] if 'id="view-fechamento"' in html else html
+    assert 'class="dre-proj-sel"' in dre_v and 'class="dre-projeto"' in dre_v
+    ind = html[html.index('id="view-indiretas"'):html.index('id="view-tabelas"')]
+    assert "Indiretas por projeto (frente de serviço)" in ind and 'class="proj-equipe"' in ind and "RIOCERLT" in ind
+
+
+def test_orcado_pela_linha_do_rf_com_o_nome_do_projeto(sessao):
+    from faturamento.projetos import _orcado_projeto
+    ctx = sessao.ctx
+    fonte = next(iter(ctx.orcado))
+    d = ctx.orcado[fonte]["dados"]
+    extra = pd.DataFrame({"Sup": [d["Sup"].iloc[0]], "Rubrica": ["CORTE"], "Referencia": [ctx.ref_atual], "Valor": [1234.0]})
+    ctx.orcado[fonte]["dados"] = pd.concat([d, extra], ignore_index=True)
+    try:
+        assert _orcado_projeto(ctx, fonte, dre.TODAS, ctx.ref_atual, "Corte") == pytest.approx(1234.0 + float(
+            d[(d["Referencia"] == ctx.ref_atual) & (d["Rubrica"].map(chave_texto) == "CORTE")]["Valor"].sum()))
+        assert _orcado_projeto(ctx, fonte, dre.TODAS, ctx.ref_atual, "Sem projeto identificado") is None
+    finally:
+        ctx.orcado[fonte]["dados"] = d

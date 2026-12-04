@@ -145,6 +145,12 @@ def prepara(ctx):
     if len(sem_sup):
         avisos.append(f"{len(sem_sup)} linhas do mês atual sem cidade/SUP identificada (a fatura precisa ter a coluna "
                       "\"Nome da Localidade\" ou a ligação aparecer no serviço avulso); aparecem em \"SEM SUP\".")
+    from .projetos import atribui, resumo_leitura
+    atribui(ctx)                                      # faturamento por projeto (equipe que executou a O.S.)
+    r = resumo_leitura(ctx)
+    if r and r["recursos_sem_frente"]:
+        avisos.append("Recursos das atividades sem grupo na tabela de frentes (não entram no faturamento por projeto): "
+                      + ", ".join(r["recursos_sem_frente"][:10]) + (" …" if len(r["recursos_sem_frente"]) > 10 else ""))
     ctx.avisos_dre = avisos
     ctx.dre_pronto = True
 
@@ -450,18 +456,25 @@ def _orcados_do_mes(ctx, sup, ref, fontes):
     return {f: orcado(ctx, f, sup, ref) for f in fontes}
 
 
+DRE_PROJETO = {"ri_CORTE": "CORTE", "ri_RELIGAÇÃO": "RELIGAÇÃO", "ri_SANÇÃO": "SANÇÃO"}     # linhas que abrem por projeto
+
+
 def tabela_dre(ctx, sup, ref):
     real = realizado(ctx, sup, ref)
     fontes, combos = _fontes(ctx)
     orc = _orcados_do_mes(ctx, sup, ref, fontes)
     ncol = 2 + len(fontes) * 3 + len(combos) * 2
     linhas = []
+    from .projetos import linhas_dre
     for chave, rotulo, formato, negrito in LINHAS:
         if chave is None:
             linhas.append(f'<tr class="dre-vazia"><td colspan="{ncol}"></td></tr>')
         else:
             linhas.append(_linha_dre(rotulo, formato, negrito, {f: orc[f].get(chave) for f in fontes}, real.get(chave),
                                      chave == "canc", fontes, combos))
+            if chave in DRE_PROJETO:                  # abertura por projeto (frente de serviço) da classe
+                for proj, orc_p, real_p in linhas_dre(ctx, sup, ref, DRE_PROJETO[chave], fontes):
+                    linhas.append(_linha_dre(proj, "moeda", False, orc_p, real_p, False, fontes, combos, "dre-projeto"))
     return ('<div class="tabela-wrap"><table class="tabela-dre">' + _cabecalho(ctx, "Projeto/Linha", fontes, combos, ref)
             + "<tbody>" + "".join(linhas) + "</tbody></table></div>")
 
@@ -486,12 +499,17 @@ def gera_aba_dre_html(ctx):
     prepara(ctx)
     arquivos = [html.escape(i["arquivo"]) for i in ctx.orcado.values()]
     nota = ("Orçado: " + " · ".join(arquivos)) if arquivos else "Sem planilhas de orçado na pasta"
+    from .projetos import tem_projetos
+    # faturamento por projeto: chave que abre/fecha as sub-linhas dos projetos nas indiretas (relatorio.js, dreProjeto)
+    chave = ('<label class="dre-proj-chave"><input type="checkbox" class="dre-proj-sel" checked> <b>Abrir por projeto</b> '
+             '<small>(cortes, religações e fiscalização abertos pela frente de serviço da equipe que executou a O.S.; '
+             'orçado = linha do RF com o nome do projeto)</small></label>') if tem_projetos(ctx) else ""
     blocos = []
     for ref in lista_meses(ctx):
         for sup in lista_sups(ctx):
             blocos.append(_bloco(sup, ref, (
                 f'<div class="card"><h2>DRE — {html.escape(_nome_sup(sup))} — {nome_mes(ref)}</h2>'
-                f'<p class="nota-secao">{nota}. Em Referência: compare o realizado com cada RF ou com o RF SUP.</p>'
+                f'<p class="nota-secao">{nota}. Em Referência: compare o realizado com cada RF ou com o RF SUP.</p>{chave}'
                 + (painel_dias_uteis_html(ref, data_corte(ctx)) if mes_com_forecast(ctx, ref) else "")
                 + f'{tabela_dre(ctx, sup, ref)}</div>')))
     return "".join(blocos)
@@ -545,6 +563,8 @@ def avulso_analitico(ctx):
     d["Linha do quadro"] = classe.map(LINHA_DO_QUADRO).fillna("Fora do quadro (rubrica excluída)")
     d["Entra no quadro"] = np.where(classe == "EXCLUIR", "Não", "Sim")
     d["Valor faturado (R$)"] = pd.to_numeric(av["Valor Parcela"], errors="coerce").round(2)
+    if "__projeto" in av.columns:                           # faturamento por projeto (equipe que executou a O.S.)
+        d["Projeto"], d["Frente de serviço"], d["Equipe"] = av["__projeto"], av["__frente"], av["__equipe"]
     ja = {"Referencia", "Classe", "Valor Parcela", "Nome da Localidade", *d.columns}
     for c in av.columns:                                    # o resto do arquivo (endereço, vencimento, situação, ...)
         if c not in ja and not str(c).startswith("__"):
@@ -567,6 +587,7 @@ def seta_avulso(sup, ref):
 
 def gera_aba_indiretas_html(ctx):
     from .previsao import data_corte, eventos_orcados, indiretas_previsao_html, painel_dias_uteis_html, ritmo_indiretas_html
+    from .projetos import quadro_html as quadro_projetos
     prepara(ctx)
     if not len(ctx.avulso):
         return '<div class="card"><h2>Indiretas</h2><p>Nenhum arquivo de serviço avulso encontrado na pasta (o nome precisa conter "avulso").</p></div>'
@@ -598,7 +619,8 @@ def gera_aba_indiretas_html(ctx):
                 f'<div class="card prev-card"><h2 class="prev-titulo">Indiretas — eventos faturados — {nome} — {nome_mes(ref)}{seta_avulso(sup, ref)}{acoes}</h2>'
                 f'<p class="nota-secao prev-nota">Eventos = quantidade de lançamentos do serviço avulso. Orçado em eventos = orçado (R$) ÷ '
                 f'ticket médio da classe nos 3 meses fechados anteriores ({meses_tk}){nota_ev}. Forecast = eventos até D-1 ÷ dias úteis '
-                f'decorridos × dias úteis que faltam (Cortes pelos dias de corte).{fc}</p>{eventos}</div>'
+                f'decorridos × dias úteis que faltam (Cortes pelos dias de corte).{fc}</p>{eventos}</div>' +
+                quadro_projetos(ctx, sup, ref) +
                 f'<div class="card"><h2>Evolução mensal por classe — {nome}</h2>{grafico_evolucao(ctx, sup, ref, meses_av)}</div>')))
     return "".join(blocos) + avulso_dl_html(ctx)
 

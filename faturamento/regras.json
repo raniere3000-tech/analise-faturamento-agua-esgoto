@@ -390,5 +390,22 @@
       "PEQ. COMERCIO": 10,
       "COMERCIAL": 20
     }
+  },
+  "_comentario_projetos_classes": "Faturamento por projeto: para cada classe do serviço avulso, as frentes de serviço (coluna Frente de Serviços da tabela de equipes) cujas O.S. podem gerar aquele faturamento. Classes fora daqui não abrem por projeto.",
+  "projetos_classes": {
+    "CORTE": [
+      "Corte",
+      "Rec. Cort.",
+      "Setorizada"
+    ],
+    "RELIGAÇÃO": [
+      "Auto Religação",
+      "Religação + Impacta cliente",
+      "Pós Corte"
+    ],
+    "SANÇÃO": [
+      "Fiscalização de ativos",
+      "Pós Corte"
+    ]
   }
 }
