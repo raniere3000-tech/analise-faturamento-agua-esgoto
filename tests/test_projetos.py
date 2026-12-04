@@ -107,3 +107,14 @@ def test_atividades_em_csv_com_virgula_ou_tab(tmp_path):
     f.write_text("Grupo de equipe\tFrente de Serviços\nRIOWEB\tAuto Religação\n", encoding="utf-8")
     assert _classifica_um(str(f), "frentes.csv")["tipo"] == "frentes"
     assert processa_frentes(str(f))[["grupo", "frente"]].values.tolist() == [["RIOWEB", "Auto Religação"]]
+
+
+def test_frentes_e_atividades_em_abas_do_mesmo_excel(tmp_path):
+    from faturamento.leitura import _classifica_um
+    caminho = tmp_path / "Servicos" / "Base servicos.xlsx"
+    caminho.parent.mkdir()
+    with pd.ExcelWriter(caminho) as w:
+        pd.DataFrame({"Recurso": ["RIOWEB"], "Matrícula": ["10"], "Data": ["03/11/2026"]}).to_excel(w, sheet_name="Atividades", index=False)
+        pd.DataFrame({"Grupo de equipe": ["RIOWEB"], "Frente de Serviços": ["Auto Religação"]}).to_excel(w, sheet_name="Frentes", index=False)
+    r = _classifica_um(str(caminho), "Servicos/Base servicos.xlsx")
+    assert (r["tipo"], r["aba"]) == ("atividades", "Atividades") and r["extras"] == [{"tipo": "frentes", "aba": "Frentes"}]
