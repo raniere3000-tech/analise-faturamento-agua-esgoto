@@ -407,5 +407,15 @@
       "Fiscalização de ativos",
       "Pós Corte"
     ]
+  },
+  "_comentario_projetos_rf": "Faturamento por projeto: frente de serviço → linha do RF (orçado) do projeto. O realizado das frentes é somado nessa linha e comparado com o orçado dela. Uma coluna Projeto na tabela de frentes vale mais que esta lista; frente fora daqui é o próprio projeto.",
+  "projetos_rf": {
+    "Corte": "Corte e Religa",
+    "Setorizada": "Corte e Religa",
+    "Auto Religação": "Corte e Religa",
+    "Religação + Impacta cliente": "Corte e Religa",
+    "Pós Corte": "Corte e Religa",
+    "Rec. Cort.": "Rec. de Cortados",
+    "Fiscalização de ativos": "Fiscalização de Ativos"
   }
 }
