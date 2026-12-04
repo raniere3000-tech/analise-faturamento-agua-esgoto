@@ -184,3 +184,31 @@ def test_data_das_atividades_em_qualquer_formato(tmp_path, data):
     wb.save(caminho)
     t = processa_atividades(str(caminho), ws.title)
     assert t[["lig", "ref"]].values.tolist() == [["123456", "12/2026"]]
+
+
+def test_rf_dividido_por_linha_de_indireta(sessao):
+    """No RF, "Projeto | Linha" dá o orçado do projeto em cada linha da DRE; a linha só com o nome do projeto é o total."""
+    from faturamento.projetos import _classe_do_texto, _orcado_projeto, linhas_dre
+    assert [_classe_do_texto(t) for t in ("CORTE", "RI Religações", "Fiscalização", "LNA", "Cortes/Recorte", "xyz")] == \
+        ["CORTE", "RELIGAÇÃO", "SANÇÃO", "LNA", "CORTE", None]
+    ctx = sessao.ctx
+    fonte = next(iter(ctx.orcado))
+    d = ctx.orcado[fonte]["dados"]
+    sup = d["Sup"].iloc[0]
+    extra = pd.DataFrame({"Sup": [sup] * 4, "Referencia": [ctx.ref_atual] * 4, "Valor": [1500.0, 1000.0, 500.0, 300.0],
+                          "Rubrica": ["        Corte e Religa", "Corte e Religa | CORTE", "Corte e Religa | RI Religações",
+                                      "Rec. de Cortados | SANÇÃO"]})
+    ctx.orcado[fonte]["dados"] = pd.concat([d, extra], ignore_index=True)
+    try:
+        assert _orcado_projeto(ctx, fonte, dre.TODAS, ctx.ref_atual, "Corte e Religa") == pytest.approx(1500.0)
+        assert _orcado_projeto(ctx, fonte, dre.TODAS, ctx.ref_atual, "Corte e Religa", "CORTE") == pytest.approx(1000.0)
+        assert _orcado_projeto(ctx, fonte, dre.TODAS, ctx.ref_atual, "Corte e Religa", "SANÇÃO") == 0.0
+        assert _orcado_projeto(ctx, fonte, dre.TODAS, ctx.ref_atual, "Rec. de Cortados") == pytest.approx(300.0)
+        rel = {p: o[fonte] for p, o, _ in linhas_dre(ctx, dre.TODAS, ctx.ref_atual, "RELIGAÇÃO", [fonte])}
+        assert rel["Corte e Religa"] == pytest.approx(500.0)
+        san = {p: o[fonte] for p, o, _ in linhas_dre(ctx, dre.TODAS, ctx.ref_atual, "SANÇÃO", [fonte])}
+        assert san["Rec. de Cortados"] == pytest.approx(300.0)        # aparece mesmo sem nada faturado no mês
+        assert dre.orcado(ctx, fonte, dre.TODAS, ctx.ref_atual) == dre.orcado(                       # não mexe nas linhas da DRE
+            type("C", (), {"orcado": {fonte: {**ctx.orcado[fonte], "dados": d}}, "ref_atual": ctx.ref_atual})(), fonte, dre.TODAS, ctx.ref_atual)
+    finally:
+        ctx.orcado[fonte]["dados"] = d

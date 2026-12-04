@@ -13,7 +13,7 @@ Regras:
   - regras.json "projetos_classes" diz em que linhas de indireta cada projeto fatura (Corte e Religa: CORTE e RELIGAÇÃO...);
     só essas classes abrem por projeto. Mais de uma O.S. no mês: vale a mais recente de projeto compatível;
   - sem executor, ou executor sem projeto compatível: o valor fica na Base (a soma da classe não muda);
-  - orçado = linha do RF com o mesmo nome do projeto.
+  - orçado = linha do RF com o nome do projeto (total) e, por linha de indireta, as linhas "Projeto | Linha" (Corte e Religa | CORTE).
 """
 import html
 import json
@@ -301,17 +301,65 @@ def tem_projetos(ctx):
     return av is not None and "__projeto" in av.columns and av["__projeto"].notna().any()
 
 
-def _orcado_projeto(ctx, fonte, sup, ref, projeto):
-    """Linha do RF com o nome do projeto (comparado sem acento/espaço), no mês e na superintendência."""
+def _classe_do_texto(texto):
+    """Linha de indireta escrita no RF depois do "|": CORTE, RI Cortes/Recorte, Cortes... → classe do avulso (ou None)."""
+    from .dre import LINHA_DO_QUADRO, NOME_CLASSE
+    k = chave_texto(texto)
+    for cl in LINHA_DO_QUADRO:
+        nomes = {cl, NOME_CLASSE.get(cl, ""), LINHA_DO_QUADRO[cl], NOME_CLASSE.get(cl, "").split(" (")[0]}
+        if k in {chave_texto(n) for n in nomes if n}:
+            return cl
+    extra = {"CORTES": "CORTE", "RECORTE": "CORTE", "RELIGACOES": "RELIGAÇÃO", "LIGACOES": "LNA", "LIGACOESAGUA": "LNA",
+             "FISCALIZACAO": "SANÇÃO", "SANCOES": "SANÇÃO", "RIFISCALIZACAO": "SANÇÃO"}
+    return extra.get(k)
+
+
+def _divide_rubrica(rubrica):
+    """"Corte e Religa | CORTE" → ("CORTEERELIGA", "CORTE"); "Corte e Religa" → ("CORTEERELIGA", None)."""
+    texto = str(rubrica)
+    if "|" in texto:
+        proj, linha = texto.split("|", 1)
+        cl = _classe_do_texto(linha)
+        return chave_texto(proj), cl if cl else "?"
+    return chave_texto(texto), None
+
+
+def _orcado_projeto(ctx, fonte, sup, ref, projeto, classe=None):
+    """Orçado do projeto no RF, no mês e na superintendência.
+
+    Sem `classe`: a linha do RF com o nome do projeto (o total); sem ela, a soma das linhas "Projeto | Linha".
+    Com `classe`: a linha "Projeto | Linha" daquela linha de indireta (ex.: "Corte e Religa | CORTE"); se o RF não divide
+    o projeto, o total, mas só quando o projeto fatura em uma linha só (Fiscalização de Ativos)."""
     from .dre import TODAS, _sup_orcado
     info = ctx.orcado.get(fonte)
     if not info or projeto == SEM_PROJETO:
         return None
     d = info["dados"]
-    d = d[(d["Referencia"] == ref) & (d["Rubrica"].map(chave_texto) == chave_texto(projeto))]
+    d = d[d["Referencia"] == ref]
     if sup != TODAS and len(d):
         d = d[d["Sup"].map(_sup_orcado) == _sup_orcado(sup)]
-    return float(d["Valor"].sum()) if len(d) else None
+    if not len(d):
+        return None
+    partes = d["Rubrica"].map(_divide_rubrica)
+    alvo = chave_texto(projeto)
+    do_proj = d[partes.map(lambda x: x[0] == alvo)]
+    if not len(do_proj):
+        return None
+    linha = partes[do_proj.index].map(lambda x: x[1])
+    total, divididas = do_proj[linha.isna()], do_proj[linha.notna()]
+    if classe is None:
+        return float((total if len(total) else divididas)["Valor"].sum())
+    da_classe = divididas[linha[divididas.index] == classe]
+    if len(da_classe):
+        return float(da_classe["Valor"].sum())
+    if len(divididas):                                # o RF divide o projeto, mas não nesta linha: orçado zero aqui
+        return 0.0
+    so_uma = compat_do_projeto(projeto) == {classe}
+    return float(total["Valor"].sum()) if so_uma and len(total) else None
+
+
+def compat_do_projeto(projeto):
+    return classes_compativeis().get(chave_texto(projeto), set())
 
 
 def _avulso_mes(ctx, sup, ref):
@@ -320,15 +368,6 @@ def _avulso_mes(ctx, sup, ref):
     if av is None or not len(av):
         return av
     return av[(av["Referencia"] == ref) & (av["Classe"] != "EXCLUIR") & av["__projeto"].notna()]
-
-
-def _classes_do_projeto(ctx):
-    """{projeto: classes em que as frentes dele podem entrar} — o orçado do projeto só vai na linha da DRE se for uma classe só."""
-    compat = classes_compativeis()
-    fr = getattr(ctx, "frentes", None)
-    if fr is None:
-        return {}
-    return {p: compat.get(chave_texto(p), set()) for p in fr["projeto"].unique()}
 
 
 def linhas_dre(ctx, sup, ref, classe, fontes):
@@ -342,9 +381,14 @@ def linhas_dre(ctx, sup, ref, classe, fontes):
     if not len(av):
         return []
     soma = av.groupby("__projeto")["Valor Parcela"].sum()
-    so_uma = {p for p, cls in _classes_do_projeto(ctx).items() if cls == {classe}}
-    linhas = [(p, {f: (_orcado_projeto(ctx, f, sup, ref, p) if p in so_uma else None) for f in fontes}, float(v))
+    linhas = [(p, {f: _orcado_projeto(ctx, f, sup, ref, p, classe) for f in fontes}, float(v))
               for p, v in soma.sort_values(ascending=False).items() if p != SEM_PROJETO]
+    ja = {chave_texto(p) for p, _, _ in linhas}
+    for p, cls in (REGRAS.get("projetos_classes") or {}).items():   # projeto com orçado na linha e nada faturado no mês
+        if classe in cls and chave_texto(p) not in ja:
+            o = {f: _orcado_projeto(ctx, f, sup, ref, p, classe) for f in fontes}
+            if any(v for v in o.values()):
+                linhas.append((p, o, 0.0))
     if SEM_PROJETO in soma.index:
         linhas.append((SEM_PROJETO, {f: None for f in fontes}, float(soma[SEM_PROJETO])))
     return linhas
