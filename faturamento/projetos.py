@@ -6,12 +6,14 @@ Arquivos na pasta (reconhecidos pelas colunas, qualquer nome):
   - atividades executadas (export do sistema de campo): colunas Recurso, Matrícula e Data;
   - tabela de frentes: colunas Grupo de equipes e Frente de Serviços (e, se quiserem, Projeto = nome da linha no RF).
 Regras:
-  - equipe = o grupo da tabela com que o Recurso começa (RIOCERLT 01 → RIOCERLT);
-  - o mês é sempre a referência do faturamento: a O.S. precisa ser do mesmo mês; sem O.S. compatível no mês, o valor fica
-    em "Sem projeto identificado" (soma da classe não muda);
-  - só as classes de regras.json "projetos_classes" abrem por frente (cortes, religações, fiscalização); a frente da O.S.
-    precisa estar na lista da classe. Mais de uma O.S. compatível no mês: vale a mais recente;
-  - projeto = coluna Projeto da tabela (se houver), a linha do RF de regras.json "projetos_rf" ou a própria frente; orçado = linha do RF com o mesmo nome do projeto.
+  - executor = Recurso da O.S. na mesma matrícula e no mesmo mês (referência do faturamento);
+  - equipe = o grupo da tabela com que o Recurso começa (RIOCERLT 01 → RIOCERLT) ou, se não houver, o mesmo código de
+    equipe de outra região (RIOCRSIN-001 → RIOCRSLT);
+  - projeto = coluna Projeto da tabela (se houver), a linha do RF de regras.json "projetos_rf" ou a própria frente;
+  - regras.json "projetos_classes" diz em que linhas de indireta cada projeto fatura (Corte e Religa: CORTE e RELIGAÇÃO...);
+    só essas classes abrem por projeto. Mais de uma O.S. no mês: vale a mais recente de projeto compatível;
+  - sem executor, ou executor sem projeto compatível: o valor fica na Base (a soma da classe não muda);
+  - orçado = linha do RF com o mesmo nome do projeto.
 """
 import html
 import json
@@ -20,7 +22,7 @@ import pandas as pd
 
 from .config import REGRAS, chave_texto
 
-SEM_PROJETO = "Sem projeto identificado"
+SEM_PROJETO = "Base (sem executor no projeto)"
 COL_RECURSO, COL_MATRICULA, COL_DATA = "Recurso", "Matrícula", "Data"
 
 
@@ -195,47 +197,103 @@ def processa_atividades(caminho, aba=0):
     return t[["lig", "ref", "recurso", "quando"]].reset_index(drop=True)
 
 
+def _base_recurso(r):
+    """Código da equipe sem o número nem a região: RIOCRSIN-001 → RIOCRS, RIOCRSLT → RIOCRS, RIOCERLT 01 → RIOCER."""
+    import re
+    m = re.match(r"[A-Z0-9]+", str(r).upper())
+    cod = m.group(0) if m else ""
+    return cod[:-2] if len(cod) >= 7 else None
+
+
 def _grupo_do_recurso(recursos, grupos):
-    """Recurso → grupo da tabela com que ele começa (o mais longo primeiro: RIOCALTL não vira RIOCAL...)."""
+    """Recurso → grupo da tabela. Primeiro o grupo com que ele começa (o mais longo primeiro: RIOCALTL não vira RIOCAL...);
+    senão, o mesmo código de equipe de outra região (RIOCRSIN-001 acha RIOCRSLT: a sigla final é a região)."""
     ordem = sorted(grupos, key=len, reverse=True)
-    return {r: next((g for g in ordem if r.startswith(g)), None) for r in recursos}
+    por_base = {}
+    for g in grupos:
+        b = _base_recurso(g)
+        if b:
+            por_base.setdefault(b, g)
+    r = {}
+    for rec in recursos:
+        g = next((g for g in ordem if rec.startswith(g)), None)
+        r[rec] = g if g is not None else por_base.get(_base_recurso(rec))
+    return r
 
 
 def classes_compativeis():
-    """{classe do avulso: {frente (chave_texto)}} de regras.json."""
-    return {cl: {chave_texto(f) for f in frentes} for cl, frentes in (REGRAS.get("projetos_classes") or {}).items()}
+    """{projeto (chave_texto): {classes do avulso}} de regras.json "projetos_classes". Projeto fora da lista não leva valor
+    (Leitura, Asfalto...): o evento fica na Base."""
+    return {chave_texto(p): set(cls) for p, cls in (REGRAS.get("projetos_classes") or {}).items()}
+
+
+def classes_abertas():
+    """Classes do avulso que abrem por projeto na DRE e nas Indiretas (as que aparecem em "projetos_classes")."""
+    return {c for cls in classes_compativeis().values() for c in cls}
+
+
+def _compativel(projeto, classe, compat):
+    return classe in compat.get(chave_texto(projeto), ())
 
 
 def atribui(ctx):
-    """Acrescenta ao serviço avulso as colunas __frente, __projeto e __equipe (uma vez por análise)."""
+    """Acrescenta ao serviço avulso as colunas __frente, __projeto e __equipe (uma vez por análise).
+
+    Cada evento das classes abertas procura quem executou a O.S. na mesma matrícula e no mesmo mês; o projeto do executor
+    (tabela de frentes) leva o valor, se o projeto puder faturar aquela classe. Sem executor, ou executor sem projeto: Base.
+    ctx.executores_sem_projeto guarda os executores achados que não estão na tabela de frentes, com o valor que deixaram na Base."""
     av = ctx.avulso
     if getattr(ctx, "projetos_pronto", False) or av is None or not len(av):
         return
     ctx.projetos_pronto = True
+    ctx.executores_sem_projeto = None
     frentes, ativ = getattr(ctx, "frentes", None), getattr(ctx, "atividades", None)
     if frentes is None or not len(frentes) or ativ is None or not len(ativ) or "N. da Ligacao" not in av.columns:
         return
-    compat = classes_compativeis()
+    compat, abertas = classes_compativeis(), classes_abertas()
     g = _grupo_do_recurso(ativ["recurso"].unique(), frentes["grupo"].tolist())
-    a = ativ.assign(grupo=ativ["recurso"].map(g)).dropna(subset=["grupo"])
     info = frentes.set_index("grupo")
+    a = ativ.assign(grupo=ativ["recurso"].map(g))
     a = a.assign(frente=a["grupo"].map(info["frente"]), projeto=a["grupo"].map(info["projeto"]))
-    a["kfrente"] = a["frente"].map(chave_texto)
     a = a.sort_values("quando", ascending=False, na_position="last")
     por_chave = {}
-    for lig, ref, kf, fr, pj, gr in a[["lig", "ref", "kfrente", "frente", "projeto", "grupo"]].itertuples(index=False):
-        por_chave.setdefault((lig, ref), []).append((kf, fr, pj, gr))       # já na ordem: a mais recente primeiro
+    for lig, ref, rec, fr, pj, gr in a[["lig", "ref", "recurso", "frente", "projeto", "grupo"]].itertuples(index=False):
+        por_chave.setdefault((lig, ref), []).append((rec, fr, pj, gr))       # já na ordem: a mais recente primeiro
     lig_av = _lig(av["N. da Ligacao"])
-    fr_l, pj_l, eq_l = [], [], []
-    for lig, ref, cl in zip(lig_av, av["Referencia"], av["Classe"]):
-        ok = compat.get(cl)
-        achou = None
-        if ok:
-            achou = next(((fr, pj, gr) for kf, fr, pj, gr in por_chave.get((lig, ref), ()) if kf in ok), None)
-            if achou is None:
-                achou = (SEM_PROJETO, SEM_PROJETO, "")
-        fr_l.append(achou[0] if achou else None); pj_l.append(achou[1] if achou else None); eq_l.append(achou[2] if achou else None)
+    fr_l, pj_l, eq_l, sem_tab = [], [], [], []
+    for i, lig, ref, cl, v in zip(av.index, lig_av, av["Referencia"], av["Classe"], av["Valor Parcela"]):
+        if cl not in abertas:
+            fr_l.append(None); pj_l.append(None); eq_l.append(None)
+            continue
+        os_ = por_chave.get((lig, ref), ())
+        achou = next(((fr, pj, gr) for rec, fr, pj, gr in os_ if isinstance(gr, str) and _compativel(pj, cl, compat)), None)
+        if achou is None:
+            fora = next((rec for rec, fr, pj, gr in os_ if not isinstance(gr, str)), None)
+            if fora is not None:
+                sem_tab.append((i, fora, cl, ref, v))
+            achou = (SEM_PROJETO, SEM_PROJETO, "")
+        fr_l.append(achou[0]); pj_l.append(achou[1]); eq_l.append(achou[2])
     ctx.avulso = av.assign(__frente=fr_l, __projeto=pj_l, __equipe=eq_l)
+    if sem_tab:
+        ctx.executores_sem_projeto = pd.DataFrame(sem_tab, columns=["linha", "recurso", "Classe", "Referencia", "valor"])
+
+
+def executores_sem_projeto(ctx, ref, sup=None):
+    """[(equipe, eventos, valor)] dos executores fora da tabela de frentes no mês, do maior valor para o menor."""
+    d = getattr(ctx, "executores_sem_projeto", None)
+    if d is None or not len(d):
+        return []
+    d = d[d["Referencia"] == ref]
+    if sup is not None:
+        from .dre import _filtra
+        av = _filtra(ctx.avulso, sup)
+        d = d[d["linha"].isin(av.index)] if av is not None else d.iloc[0:0]
+    if not len(d):
+        return []
+    import re
+    equipe = d["recurso"].map(lambda r: re.sub(r"[-\s]+\d+$", "", str(r)).strip())
+    t = d.assign(equipe=equipe).groupby("equipe").agg(n=("valor", "size"), v=("valor", "sum")).sort_values("v", ascending=False)
+    return [(e, int(n), float(v)) for e, (n, v) in t.iterrows()]
 
 
 def tem_projetos(ctx):
@@ -266,15 +324,11 @@ def _avulso_mes(ctx, sup, ref):
 
 def _classes_do_projeto(ctx):
     """{projeto: classes em que as frentes dele podem entrar} — o orçado do projeto só vai na linha da DRE se for uma classe só."""
-    compat, r = classes_compativeis(), {}
+    compat = classes_compativeis()
     fr = getattr(ctx, "frentes", None)
     if fr is None:
-        return r
-    for f, p in zip(fr["frente"], fr["projeto"]):
-        for cl, ok in compat.items():
-            if chave_texto(f) in ok:
-                r.setdefault(p, set()).add(cl)
-    return r
+        return {}
+    return {p: compat.get(chave_texto(p), set()) for p in fr["projeto"].unique()}
 
 
 def linhas_dre(ctx, sup, ref, classe, fontes):
@@ -349,22 +403,39 @@ def quadro_html(ctx, sup, ref):
                               f'<td class="num">{R(float(ve))}</td><td></td><td></td><td></td><td class="num">{"R$ " + fmt_num(float(ve) / ne, 2) if ne else "–"}</td>'
                               f'<td class="num">{pct(float(ve) / total_v if total_v else None)}</td></tr>')
     n_tot = int(lig.nunique())
-    linhas.append(f'<tr class="linha-total"><td class="dre-rotulo">Total (cortes, religações e fiscalização)</td><td class="num">{fmt_num(n_tot)}</td>'
+    linhas.append(f'<tr class="linha-total"><td class="dre-rotulo">Total das indiretas abertas por projeto</td><td class="num">{fmt_num(n_tot)}</td>'
                   f'<td class="num">{R(total_v)}</td><td class="num">{R(soma_orc or None)}</td><td></td><td></td>'
                   f'<td class="num">{"R$ " + fmt_num(total_v / n_tot, 2) if n_tot else "–"}</td><td class="num">100%</td></tr>')
-    classes = ", ".join(sorted(classes_compativeis()))
+    from .dre import NOME_CLASSE
+    classes = ", ".join(NOME_CLASSE.get(c, c) for c in sorted(classes_abertas()))
     achou = av[av["__projeto"] != SEM_PROJETO]
     cobre = (f'<b>{fmt_num(len(achou))} de {fmt_num(len(av))} lançamentos</b> acharam a O.S. no mês '
              f'({fmt_num(float(achou["Valor Parcela"].sum()) / total_v * 100 if total_v else 0, 0)}% do valor). ')
     return (f'<div class="card proj-card"><h2>Indiretas por projeto (frente de serviço) — {nome_mes_}</h2>'
             f'<p class="nota-secao">{cobre}Cada evento faturado do serviço avulso procura a O.S. executada na mesma matrícula e no mesmo mês '
-            '(referência do faturamento), por uma equipe de frente compatível com a classe; a equipe vem do começo do Recurso e a frente, '
-            f'da tabela Grupo de equipes × Frente de Serviços. Classes abertas: {html.escape(classes)}. Sem O.S. compatível no mês, o valor '
-            f'fica em <b>{SEM_PROJETO}</b>. Orçado: a linha do {html.escape(fonte or "RF")} com o nome do projeto (coluna Projeto da tabela, '
-            'ou a própria frente). Clique no projeto para ver as equipes.</p>'
+            '(referência do faturamento): o executor (Recurso) leva o valor para o projeto da equipe dele, na tabela Grupo de equipes × '
+            f'Frente de Serviços. Classes abertas: {html.escape(classes)}. Sem executor, ou executor sem projeto, o valor fica na '
+            f'<b>Base</b>. Orçado: a linha do {html.escape(fonte or "RF")} com o nome do projeto. Clique no projeto para ver as equipes.</p>'
             '<div class="tabela-wrap"><table class="tabela-dre proj-tabela"><thead><tr><th>Projeto / frente</th><th>Eventos</th>'
             f'<th>Faturado (R$)</th><th>Orçado<br>{html.escape(fonte or "")}</th><th>Δ R$</th><th>% do orçado</th><th>Ticket médio</th>'
-            '<th>Part. no total</th></tr></thead><tbody>' + "".join(linhas) + "</tbody></table></div></div>")
+            '<th>Part. no total</th></tr></thead><tbody>' + "".join(linhas) + "</tbody></table></div>" + _sem_projeto_html(ctx, sup, ref) + "</div>")
+
+
+def _sem_projeto_html(ctx, sup, ref):
+    """Executores achados que não estão na tabela de frentes: o valor deles ficou na Base. É o que falta pôr na tabela."""
+    from .formatacao import fmt_num
+    lista = executores_sem_projeto(ctx, ref, sup)
+    if not lista:
+        return ""
+    corpo = "".join(f'<tr><td class="dre-rotulo">{html.escape(e)}</td><td class="num">{fmt_num(n)}</td><td class="num">R$ {fmt_num(v, 2)}</td></tr>'
+                    for e, n, v in lista)
+    tot = sum(v for _, _, v in lista)
+    return ('<h3 class="proj-sub">Executores sem projeto na tabela de frentes</h3>'
+            '<p class="nota-secao">Estas equipes executaram a O.S. das matrículas faturadas, mas não estão na tabela Grupo de equipes × '
+            'Frente de Serviços; o valor delas ficou na Base. Acrescente cada uma na tabela, com a frente (ou a coluna Projeto), e clique em ↻ Atualizar.</p>'
+            '<div class="tabela-wrap"><table class="tabela-dre proj-tabela"><thead><tr><th>Equipe (executor)</th><th>Eventos</th><th>Valor na Base</th>'
+            '</tr></thead><tbody>' + corpo + f'<tr class="linha-total"><td class="dre-rotulo">Total</td><td class="num">{fmt_num(sum(n for _, n, _ in lista))}</td>'
+            f'<td class="num">R$ {fmt_num(tot, 2)}</td></tr></tbody></table></div>')
 
 
 def resumo_leitura(ctx):

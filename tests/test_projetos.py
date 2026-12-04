@@ -8,8 +8,10 @@ import pytest
 from dados_sinteticos import gera_pasta
 from faturamento import Sessao, dre
 from faturamento.config import CLASSE_INDIRETA_POR_RUBRICA, chave_texto
+from faturamento.projetos import SEM_PROJETO
 
-EQUIPE = {"CORTE": "RIOCERLT 01", "RELIGAÇÃO": "RIOWEB", "SANÇÃO": "RIOFSCLT02"}
+# corte executado por equipe do Interior (RIOCRSIN-001): a tabela só tem a da Leste (RIOCRSLT), com o mesmo código
+EQUIPE = {"CORTE": "RIOCRSIN-001", "RELIGAÇÃO": "RIOWEB", "SANÇÃO": "RIOFSCLT02"}
 
 
 @pytest.fixture(scope="module")
@@ -21,9 +23,13 @@ def sessao(tmp_path_factory):
     linhas = []
     for i, r in av.iterrows():
         cl = CLASSE_INDIRETA_POR_RUBRICA.get(chave_texto(r["Rubrica"]))
-        if cl not in EQUIPE or i % 5 == 0:                 # 1 em 5 sem O.S.: vai para "Sem projeto identificado"
+        if cl not in EQUIPE or i % 5 == 0:                 # 1 em 5 sem O.S.: vai para a Base
             continue
         mm, aa = meses[r["Referencia de Leitura"]].split("/")
+        if cl == "CORTE" and i % 3 == 0:                   # equipe fora da tabela de frentes: Base, e aparece na lista
+            linhas.append({"Recurso": "RIOPCDIN-005", "Matrícula": r["N. da Ligacao"], "Data": f"05/{mm}/{aa}",
+                           "Status da Atividade": "Concluída", "Tipo de Atividade": "X"})
+            continue
         linhas.append({"Recurso": EQUIPE[cl], "Matrícula": "00" + r["N. da Ligacao"], "Data": f"12/{mm}/{aa}",
                        "Status da Atividade": "Concluída", "Tipo de Atividade": cl})
         if i % 7 == 0:                                     # outra O.S. no mês, de frente incompatível: não pode levar o valor
@@ -35,7 +41,7 @@ def sessao(tmp_path_factory):
     for i in range(60):
         ativ[f"Pergunta {i}?"] = "x"
     ativ.to_excel(os.path.join(destino, "Export atividades.xlsx"), index=False)
-    pd.DataFrame({"Grupo de equipes": ["RIOWEB", "RIOCERLT", "RIOFSCLT", "RIOLTRLT"],
+    pd.DataFrame({"Grupo de equipes": ["RIOWEB", "RIOCRSLT", "RIOFSCLT", "RIOLTRLT"],
                   "Frente de Serviços": ["Auto Religação", "Corte", "Fiscalização de ativos", "Leitura"]}).to_csv(
         os.path.join(destino, "Equipes.csv"), sep=";", index=False, encoding="utf-8-sig")
     s = Sessao(str(destino), progresso=lambda p, t: None)
@@ -47,28 +53,29 @@ def sessao(tmp_path_factory):
 def test_arquivos_reconhecidos_pelas_colunas(sessao):
     c = sessao.ctx.classificacao
     assert len(c["frentes"]) == 1 and len(c["atividades"]) == 1
-    assert sessao.ctx.frentes["grupo"].tolist()[:2] == ["RIOWEB", "RIOCERLT"]
+    assert sessao.ctx.frentes["grupo"].tolist()[:2] == ["RIOWEB", "RIOCRSLT"]
     assert sessao.ctx.atividades["lig"].str.startswith("0").sum() == 0          # matrícula sem zeros à esquerda
-    assert any("EQUIPEXYZ" in a for a in sessao.ctx.avisos_dre)                   # recurso sem grupo vira aviso
+    assert any("RIOPCDIN" in a and "Base" in a for a in sessao.ctx.avisos_dre)    # executor sem grupo vira aviso
 
 
 def test_cada_evento_ganha_a_frente_da_equipe_e_a_soma_bate_com_a_classe(sessao):
     ctx = sessao.ctx
     av = ctx.avulso[ctx.avulso["Referencia"] == ctx.ref_atual]
     # projeto = linha do RF (regras.json "projetos_rf"); a frente continua guardada
-    assert set(av.loc[av["Classe"] == "CORTE", "__projeto"].dropna()) <= {"Corte e Religa", "Sem projeto identificado"}
-    assert set(av.loc[av["Classe"] == "RELIGAÇÃO", "__projeto"].dropna()) <= {"Corte e Religa", "Sem projeto identificado"}
-    assert set(av.loc[av["Classe"] == "CORTE", "__frente"].dropna()) <= {"Corte", "Sem projeto identificado"}
+    assert set(av.loc[av["Classe"] == "CORTE", "__projeto"].dropna()) <= {"Corte e Religa", SEM_PROJETO}
+    assert set(av.loc[av["Classe"] == "RELIGAÇÃO", "__projeto"].dropna()) <= {"Corte e Religa", SEM_PROJETO}
+    assert set(av.loc[av["Classe"] == "CORTE", "__frente"].dropna()) <= {"Corte", SEM_PROJETO}
     assert (av.loc[av["Classe"] == "CORTE", "__equipe"].dropna() != "RIOLTRLT").all()      # leitura não leva corte
-    assert av.loc[~av["Classe"].isin(["CORTE", "RELIGAÇÃO", "SANÇÃO"]), "__projeto"].isna().all()   # ligações etc. sem abertura
+    assert av.loc[~av["Classe"].isin(["CORTE", "RELIGAÇÃO", "SANÇÃO", "LNA"]), "__projeto"].isna().all()   # outros sem abertura
+    assert (av.loc[av["__equipe"] == "RIOCRSLT", "Classe"] == "CORTE").all() and (av["__equipe"] == "RIOCRSLT").any()
     real = dre._indiretas_mes(ctx, dre.TODAS, ctx.ref_atual)
     from faturamento.projetos import linhas_dre
     sem = 0
-    for cl in ("CORTE", "RELIGAÇÃO", "SANÇÃO"):
+    for cl in ("CORTE", "RELIGAÇÃO", "SANÇÃO", "LNA"):
         sub = linhas_dre(ctx, dre.TODAS, ctx.ref_atual, cl, [])
         assert sum(v for _, _, v in sub) == pytest.approx(real[cl][1])
-        assert all(p != "Sem projeto identificado" for p, _, _ in sub[:-1])           # "Sem projeto" sempre por último
-        sem += sum(1 for p, _, _ in sub if p == "Sem projeto identificado")
+        assert all(p != SEM_PROJETO for p, _, _ in sub[:-1])           # "Sem projeto" sempre por último
+        sem += sum(1 for p, _, _ in sub if p == SEM_PROJETO)
     assert sem >= 1
 
 
@@ -78,7 +85,8 @@ def test_dre_e_indiretas_mostram_os_projetos(sessao):
     assert 'class="dre-acord ' in dre_v and 'class="dre-projeto" data-de="ri_CORTE" hidden' in dre_v     # acordeão, começa fechado
     assert "lançamentos</b> acharam a O.S. no mês" in html
     ind = html[html.index('id="view-indiretas"'):html.index('id="view-tabelas"')]
-    assert "Indiretas por projeto (frente de serviço)" in ind and 'class="proj-equipe"' in ind and "RIOCERLT" in ind
+    assert "Indiretas por projeto (frente de serviço)" in ind and 'class="proj-equipe"' in ind and "RIOCRSLT" in ind
+    assert "Executores sem projeto na tabela de frentes" in ind and "RIOPCDIN" in ind
 
 
 def test_orcado_pela_linha_do_rf_com_o_nome_do_projeto(sessao):
@@ -91,7 +99,7 @@ def test_orcado_pela_linha_do_rf_com_o_nome_do_projeto(sessao):
     try:
         assert _orcado_projeto(ctx, fonte, dre.TODAS, ctx.ref_atual, "Corte") == pytest.approx(1234.0 + float(
             d[(d["Referencia"] == ctx.ref_atual) & (d["Rubrica"].map(chave_texto) == "CORTE")]["Valor"].sum()))
-        assert _orcado_projeto(ctx, fonte, dre.TODAS, ctx.ref_atual, "Sem projeto identificado") is None
+        assert _orcado_projeto(ctx, fonte, dre.TODAS, ctx.ref_atual, SEM_PROJETO) is None
     finally:
         ctx.orcado[fonte]["dados"] = d
 
