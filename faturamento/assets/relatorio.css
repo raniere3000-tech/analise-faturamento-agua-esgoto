@@ -1015,3 +1015,4 @@ td.proj-ok, .proj-pct.proj-ok { color:#166534; } td.proj-baixo { color:#C2560C; 
 
 /* faturamento por projeto: executores fora da tabela de frentes (abaixo do quadro das Indiretas) */
 .proj-sub { font-size: 14px; margin: 18px 0 4px; text-wrap: balance; }
+.orc-emprestado { font-style: italic; color: var(--muted, #64748b); }

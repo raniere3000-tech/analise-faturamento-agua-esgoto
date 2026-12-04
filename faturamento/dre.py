@@ -496,8 +496,14 @@ def tabela_dre(ctx, sup, ref):
                          .replace('<td class="dre-rotulo">', '<td class="dre-rotulo"><span class="acord-seta">▸</span> ', 1))
             linhas.append(linha)
             for proj, orc_p, real_p in subs:
-                linhas.append(_linha_dre(proj, "moeda", False, orc_p, real_p, False, fontes, combos, "dre-projeto")
-                              .replace('<tr class="dre-projeto">', f'<tr class="dre-projeto" data-de="{chave}" hidden>', 1))
+                h = (_linha_dre(proj, "moeda", False, orc_p, real_p, False, fontes, combos, "dre-projeto")
+                     .replace('<tr class="dre-projeto">', f'<tr class="dre-projeto" data-de="{chave}" hidden>', 1))
+                for f, origem in getattr(orc_p, "origem", {}).items():   # orçado do projeto vindo de outro RF: avisa na célula
+                    cel = f'<td class="num" data-src="{html.escape(f, quote=True)}" data-tipo="orc">'
+                    h = h.replace(cel, f'<td class="num orc-emprestado" data-src="{html.escape(f, quote=True)}" data-tipo="orc" '
+                                       f'title="{html.escape(f, quote=True)} não tem as linhas dos projetos: orçado do projeto do '
+                                       f'{html.escape(origem, quote=True)}">', 1)
+                linhas.append(h)
     return ('<div class="tabela-wrap"><table class="tabela-dre">' + _cabecalho(ctx, "Projeto/Linha", fontes, combos, ref)
             + "<tbody>" + "".join(linhas) + "</tbody></table></div>")
 
