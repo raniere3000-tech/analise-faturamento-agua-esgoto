@@ -1012,3 +1012,6 @@ td.proj-ok, .proj-pct.proj-ok { color:#166534; } td.proj-baixo { color:#C2560C; 
 .tabela-dre tr.dre-acord:focus-visible { outline:2px solid #16a5b8; outline-offset:-2px; }
 .tabela-dre .acord-seta { display:inline-block; width:12px; color:var(--azul); }
 .dre-proj-nota .btn-just { margin-left:4px; }
+
+/* faturamento por projeto: executores fora da tabela de frentes (abaixo do quadro das Indiretas) */
+.proj-sub { font-size: 14px; margin: 18px 0 4px; text-wrap: balance; }

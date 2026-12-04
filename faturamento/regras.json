@@ -391,21 +391,21 @@
       "COMERCIAL": 20
     }
   },
-  "_comentario_projetos_classes": "Faturamento por projeto: para cada classe do serviço avulso, as frentes de serviço (coluna Frente de Serviços da tabela de equipes) cujas O.S. podem gerar aquele faturamento. Classes fora daqui não abrem por projeto.",
+  "_comentario_projetos_classes": "Faturamento por projeto: em que linhas de indireta (classes do serviço avulso) cada projeto do RF fatura. O evento faturado vai para o projeto do executor da O.S. só se o projeto estiver ligado à classe; senão fica na Base. Só as classes daqui abrem por projeto. Frente cujo projeto não está aqui (Leitura, Asfalto...) não leva valor: fica na Base.",
   "projetos_classes": {
-    "CORTE": [
-      "Corte",
-      "Rec. Cort.",
-      "Setorizada"
+    "VCG": [
+      "LNA"
     ],
-    "RELIGAÇÃO": [
-      "Auto Religação",
-      "Religação + Impacta cliente",
-      "Pós Corte"
+    "Rec. de Cortados": [
+      "CORTE",
+      "SANÇÃO"
     ],
-    "SANÇÃO": [
-      "Fiscalização de ativos",
-      "Pós Corte"
+    "Corte e Religa": [
+      "CORTE",
+      "RELIGAÇÃO"
+    ],
+    "Fiscalização de Ativos": [
+      "SANÇÃO"
     ]
   },
   "_comentario_projetos_rf": "Faturamento por projeto: frente de serviço → linha do RF (orçado) do projeto. O realizado das frentes é somado nessa linha e comparado com o orçado dela. Uma coluna Projeto na tabela de frentes vale mais que esta lista; frente fora daqui é o próprio projeto.",

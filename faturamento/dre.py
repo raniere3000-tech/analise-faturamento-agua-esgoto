@@ -162,9 +162,13 @@ def prepara(ctx):
         avisos.append("Faturamento por projeto: nenhum evento de cortes, religações ou fiscalização achou a O.S. no mesmo mês. Confira se "
                       "a Matrícula das atividades é o mesmo número da ligação do serviço avulso e se as datas das atividades são do mês "
                       f"do faturamento (atividades lidas: {r['atividades']}; meses: {r['meses'] or '—'}).")
-    if r and r["recursos_sem_frente"]:
-        avisos.append("Recursos das atividades sem grupo na tabela de frentes (não entram no faturamento por projeto): "
-                      + ", ".join(r["recursos_sem_frente"][:10]) + (" …" if len(r["recursos_sem_frente"]) > 10 else ""))
+    from .projetos import executores_sem_projeto
+    fora = executores_sem_projeto(ctx, ctx.ref_atual)
+    if fora:                                          # executores achados que faltam na tabela de frentes: o valor ficou na Base
+        avisos.append(f"Faturamento por projeto: {len(fora)} equipe(s) executaram O.S. de matrículas faturadas em {ctx.ref_atual}, mas não "
+                      "estão na tabela Grupo de equipes × Frente de Serviços; o valor delas ficou na Base. Maiores: "
+                      + "; ".join(f"{e} (R$ {fmt_num(v, 2)})" for e, _, v in fora[:8]) + (" …" if len(fora) > 8 else "")
+                      + ". A lista completa está na aba Indiretas.")
     ctx.avisos_dre = avisos
     ctx.dre_pronto = True
 
@@ -470,7 +474,7 @@ def _orcados_do_mes(ctx, sup, ref, fontes):
     return {f: orcado(ctx, f, sup, ref) for f in fontes}
 
 
-DRE_PROJETO = {"ri_CORTE": "CORTE", "ri_RELIGAÇÃO": "RELIGAÇÃO", "ri_SANÇÃO": "SANÇÃO"}     # linhas que abrem por projeto
+DRE_PROJETO = {"ri_CORTE": "CORTE", "ri_RELIGAÇÃO": "RELIGAÇÃO", "ri_LNA": "LNA", "ri_SANÇÃO": "SANÇÃO"}     # linhas que abrem por projeto
 
 
 def tabela_dre(ctx, sup, ref):
