@@ -44,9 +44,36 @@ def _lig(serie):
     return s.str.lstrip("0")
 
 
+def _cabecalho_csv(caminho):
+    """(linha, separador, nomes) do cabeçalho de um CSV com ; , ou tab, ou None."""
+    import csv
+    from .leitura import BYTES_CABECALHO, _texto_csv
+    for n, l in enumerate(_texto_csv(caminho, BYTES_CABECALHO).splitlines()[:31]):
+        sep = ";" if l.count(";") else max((",", "\t"), key=l.count)
+        nomes = [c.strip().strip('"') for c in next(csv.reader([l], delimiter=sep), [])]
+        if eh_atividades(nomes) or eh_frentes(nomes):
+            return n, sep, nomes
+    return None
+
+
+def tipo_csv_projetos(caminho):
+    """Classificação do CSV que não abriu com ponto e vírgula: "atividades", "frentes" ou None."""
+    try:
+        c = _cabecalho_csv(caminho)
+    except (OSError, ValueError, UnicodeDecodeError):
+        return None
+    return None if c is None else "frentes" if eh_frentes(c[2]) else "atividades"
+
+
 def processa_frentes(caminho, aba=0):
-    from .leitura import le_dataframe
-    df = le_dataframe(caminho, sheet_name=aba)
+    import os
+    from .leitura import _encoding_csv, le_dataframe
+    c = _cabecalho_csv(caminho) if caminho.lower().endswith(".csv") else None
+    if c:
+        df = pd.read_csv(caminho, sep=c[1], skiprows=c[0], dtype=str, encoding=_encoding_csv(caminho), encoding_errors="replace")
+        df.columns = [str(x).strip().strip('"') for x in df.columns]
+    else:
+        df = le_dataframe(caminho, sheet_name=aba)
     k = _chaves(df.columns)
     grupo = k.get("GRUPODEEQUIPES") or k.get("GRUPODEEQUIPE")
     t = pd.DataFrame({"grupo": df[grupo].astype(str).str.strip().str.upper(), "frente": df[k["FRENTEDESERVICOS"]].astype(str).str.strip()})
@@ -56,13 +83,61 @@ def processa_frentes(caminho, aba=0):
     return t.drop_duplicates("grupo").reset_index(drop=True)
 
 
+def _le_tres_colunas(caminho, aba=0):
+    """Recurso, Matrícula e Data do export das atividades, sem carregar as outras centenas de colunas (o arquivo inteiro
+    não cabe na memória do navegador). Excel: lido linha a linha (openpyxl, só leitura); CSV: separador ; , ou tab."""
+    import csv
+    import os
+    alvo = ("RECURSO", "MATRICULA", "DATA")
+    if os.path.splitext(caminho)[1].lower() in (".xlsx", ".xlsm"):
+        from openpyxl import load_workbook
+        wb = load_workbook(caminho, read_only=True, data_only=True)
+        try:
+            ws = wb[aba] if isinstance(aba, str) else wb.worksheets[aba or 0]
+            idx, linhas = None, []
+            for n, row in enumerate(ws.iter_rows(values_only=True)):
+                if idx is None:
+                    k = [chave_texto(v) for v in row]
+                    if all(a in k for a in alvo):
+                        idx = [k.index(a) for a in alvo]
+                    elif n > 30:
+                        break
+                    continue
+                if row and any(v is not None for v in row):
+                    linhas.append([row[i] if i < len(row) else None for i in idx])
+        finally:
+            wb.close()
+        if idx is None:
+            raise ValueError("cabeçalho com Recurso, Matrícula e Data não encontrado")
+        df = pd.DataFrame(linhas, columns=["recurso", "lig", "data"])
+        df["data"] = df["data"].map(lambda v: v.strftime("%d/%m/%Y") if hasattr(v, "strftime") else v)
+        return df
+    if os.path.splitext(caminho)[1].lower() == ".xls":
+        from .leitura import le_dataframe
+        d = le_dataframe(caminho, sheet_name=aba)
+        k = _chaves(d.columns)
+        return pd.DataFrame({"recurso": d[k["RECURSO"]], "lig": d[k["MATRICULA"]], "data": d[k["DATA"]]})
+    from .leitura import _encoding_csv
+    cab = _cabecalho_csv(caminho)
+    if cab:
+        n, sep, nomes = cab
+        k = [chave_texto(c) for c in nomes]
+        if all(a in k for a in alvo):
+            cols = [nomes[k.index(a)] for a in alvo]
+            enc = _encoding_csv(caminho)
+            d = pd.read_csv(caminho, sep=sep, skiprows=n, dtype=str, usecols=lambda c: str(c).strip().strip('"') in cols,
+                            encoding=enc, encoding_errors="replace")
+            d.columns = [str(c).strip().strip('"') for c in d.columns]
+            return pd.DataFrame({"recurso": d[cols[0]], "lig": d[cols[1]], "data": d[cols[2]]})
+    raise ValueError("cabeçalho com Recurso, Matrícula e Data não encontrado")
+
+
 def processa_atividades(caminho, aba=0):
     """Só o que o cruzamento usa: ligação, mês (MM/AAAA), data e o Recurso. O arquivo tem centenas de colunas."""
-    from .leitura import le_dataframe, padroniza_referencia
-    df = le_dataframe(caminho, sheet_name=aba)
-    k = _chaves(df.columns)
-    t = pd.DataFrame({"lig": _lig(df[k["MATRICULA"]]), "recurso": df[k["RECURSO"]].astype(str).str.strip().str.upper(),
-                      "data": df[k["DATA"]].astype(str).str.strip()})
+    from .leitura import padroniza_referencia
+    df = _le_tres_colunas(caminho, aba)
+    t = pd.DataFrame({"lig": _lig(df["lig"]), "recurso": df["recurso"].astype(str).str.strip().str.upper(),
+                      "data": df["data"].astype(str).str.strip()})
     t["ref"] = padroniza_referencia(t["data"].str.slice(0, 10))
     t["quando"] = pd.to_datetime(t["data"], errors="coerce", dayfirst=True)
     t = t[(t["lig"] != "") & t["ref"].notna()]
@@ -226,8 +301,11 @@ def quadro_html(ctx, sup, ref):
                   f'<td class="num">{R(total_v)}</td><td class="num">{R(soma_orc or None)}</td><td></td><td></td>'
                   f'<td class="num">{"R$ " + fmt_num(total_v / n_tot, 2) if n_tot else "–"}</td><td class="num">100%</td></tr>')
     classes = ", ".join(sorted(classes_compativeis()))
+    achou = av[av["__projeto"] != SEM_PROJETO]
+    cobre = (f'<b>{fmt_num(len(achou))} de {fmt_num(len(av))} lançamentos</b> acharam a O.S. no mês '
+             f'({fmt_num(float(achou["Valor Parcela"].sum()) / total_v * 100 if total_v else 0, 0)}% do valor). ')
     return (f'<div class="card proj-card"><h2>Indiretas por projeto (frente de serviço) — {nome_mes_}</h2>'
-            '<p class="nota-secao">Cada evento faturado do serviço avulso procura a O.S. executada na mesma matrícula e no mesmo mês '
+            f'<p class="nota-secao">{cobre}Cada evento faturado do serviço avulso procura a O.S. executada na mesma matrícula e no mesmo mês '
             '(referência do faturamento), por uma equipe de frente compatível com a classe; a equipe vem do começo do Recurso e a frente, '
             f'da tabela Grupo de equipes × Frente de Serviços. Classes abertas: {html.escape(classes)}. Sem O.S. compatível no mês, o valor '
             f'fica em <b>{SEM_PROJETO}</b>. Orçado: a linha do {html.escape(fonte or "RF")} com o nome do projeto (coluna Projeto da tabela, '
@@ -244,4 +322,11 @@ def resumo_leitura(ctx):
         return None
     g = _grupo_do_recurso(a["recurso"].unique(), f["grupo"].tolist())
     sem = sorted(r for r, x in g.items() if x is None)
-    return {"atividades": len(a), "frentes": int(f["frente"].nunique()), "recursos_sem_frente": sem[:30]}
+    av = getattr(ctx, "avulso", None)
+    eventos = achados = 0
+    if av is not None and "__projeto" in av.columns:
+        p = av["__projeto"].dropna()
+        eventos, achados = len(p), int((p != SEM_PROJETO).sum())
+    meses = ", ".join(sorted(a["ref"].dropna().unique(), key=lambda r: (r[3:], r[:2]))[-4:])
+    return {"atividades": len(a), "frentes": int(f["frente"].nunique()), "recursos_sem_frente": sem[:30],
+            "eventos": eventos, "achados": achados, "meses": meses}

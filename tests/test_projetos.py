@@ -30,7 +30,11 @@ def sessao(tmp_path_factory):
             linhas.append({"Recurso": "RIOLTRLT", "Matrícula": r["N. da Ligacao"], "Data": f"20/{mm}/{aa}",
                            "Status da Atividade": "Concluída", "Tipo de Atividade": "LEITURA"})
     linhas.append({"Recurso": "EQUIPEXYZ", "Matrícula": "1", "Data": "01/09/2026", "Status da Atividade": "Concluída", "Tipo de Atividade": "X"})
-    pd.DataFrame(linhas).to_csv(os.path.join(destino, "Atividades executadas.csv"), sep=";", index=False, encoding="utf-8-sig")
+    # como o export real: Excel com centenas de colunas (só Recurso, Matrícula e Data são lidas)
+    ativ = pd.DataFrame(linhas)
+    for i in range(60):
+        ativ[f"Pergunta {i}?"] = "x"
+    ativ.to_excel(os.path.join(destino, "Export atividades.xlsx"), index=False)
     pd.DataFrame({"Grupo de equipes": ["RIOWEB", "RIOCERLT", "RIOFSCLT", "RIOLTRLT"],
                   "Frente de Serviços": ["Auto Religação", "Corte", "Fiscalização de ativos", "Leitura"]}).to_csv(
         os.path.join(destino, "Equipes.csv"), sep=";", index=False, encoding="utf-8-sig")
@@ -69,7 +73,8 @@ def test_cada_evento_ganha_a_frente_da_equipe_e_a_soma_bate_com_a_classe(sessao)
 def test_dre_e_indiretas_mostram_os_projetos(sessao):
     html = open(sessao.caminho_html, encoding="utf-8").read()
     dre_v = html[html.index('id="view-dre"'):html.index('id="view-fechamento"')] if 'id="view-fechamento"' in html else html
-    assert 'class="dre-proj-sel"' in dre_v and 'class="dre-projeto"' in dre_v
+    assert 'class="dre-acord ' in dre_v and 'class="dre-projeto" data-de="ri_CORTE" hidden' in dre_v     # acordeão, começa fechado
+    assert "lançamentos</b> acharam a O.S. no mês" in html
     ind = html[html.index('id="view-indiretas"'):html.index('id="view-tabelas"')]
     assert "Indiretas por projeto (frente de serviço)" in ind and 'class="proj-equipe"' in ind and "RIOCERLT" in ind
 
@@ -87,3 +92,18 @@ def test_orcado_pela_linha_do_rf_com_o_nome_do_projeto(sessao):
         assert _orcado_projeto(ctx, fonte, dre.TODAS, ctx.ref_atual, "Sem projeto identificado") is None
     finally:
         ctx.orcado[fonte]["dados"] = d
+
+
+def test_atividades_em_csv_com_virgula_ou_tab(tmp_path):
+    from faturamento.leitura import _classifica_um
+    from faturamento.projetos import processa_atividades, processa_frentes
+    a = tmp_path / "atividades.csv"
+    a.write_text('Recurso,Cód. Protocolo Origem,Matrícula,Data,Status da Atividade\n"RIOCERLT 01",9,"00123","12/11/2026",Concluída\n'
+                 'RIOWEB,9,456.0,2026-11-03 08:00:00,Concluída\n', encoding="utf-8")
+    assert _classifica_um(str(a), "atividades.csv")["tipo"] == "atividades"
+    t = processa_atividades(str(a))
+    assert t["lig"].tolist() == ["123", "456"] and t["ref"].tolist() == ["11/2026", "11/2026"]
+    f = tmp_path / "frentes.csv"
+    f.write_text("Grupo de equipe\tFrente de Serviços\nRIOWEB\tAuto Religação\n", encoding="utf-8")
+    assert _classifica_um(str(f), "frentes.csv")["tipo"] == "frentes"
+    assert processa_frentes(str(f))[["grupo", "frente"]].values.tolist() == [["RIOWEB", "Auto Religação"]]

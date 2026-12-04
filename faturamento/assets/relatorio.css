@@ -999,10 +999,6 @@ tr.gar-tr-analisada td.gar-forte { font-weight:400; }
 .tabela-dre tr.dre-projeto td { background:#f7fafc; color:#475569; font-size:12px; }
 .tabela-dre tr.dre-projeto td.dre-rotulo { padding-left:44px; }
 .tabela-dre tr.dre-projeto td.dre-rotulo::before { content:"↳ "; color:#94a3b8; }
-.sem-projeto tr.dre-projeto { display:none; }
-.dre-proj-chave { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin:0 0 10px; font-size:13px; color:var(--marinho); cursor:pointer; min-height:32px; }
-.dre-proj-chave small { color:var(--azul-claro); font-weight:400; }
-.dre-proj-chave input { width:16px; height:16px; margin:0; }
 .proj-tabela tr.proj-linha { cursor:pointer; }
 .proj-tabela tr.proj-linha:hover td { background:var(--tint); }
 .proj-tabela tr.proj-equipe td { background:#f7fafc; color:#475569; font-size:12px; }
@@ -1011,3 +1007,8 @@ tr.gar-tr-analisada td.gar-forte { font-weight:400; }
 .proj-pct { display:inline-block; padding:1px 8px; border-radius:10px; font-weight:700; font-variant-numeric:tabular-nums; }
 .proj-pct.proj-ok { background:#DCFCE7; } .proj-pct.proj-atencao { background:#FFEDD5; color:#9A3412; } .proj-pct.proj-baixo { background:#FFC7CE; color:#9C0006; }
 td.proj-ok, .proj-pct.proj-ok { color:#166534; } td.proj-baixo { color:#C2560C; }
+.tabela-dre tr.dre-acord { cursor:pointer; }
+.tabela-dre tr.dre-acord:hover td { background:var(--tint); }
+.tabela-dre tr.dre-acord:focus-visible { outline:2px solid #16a5b8; outline-offset:-2px; }
+.tabela-dre .acord-seta { display:inline-block; width:12px; color:var(--azul); }
+.dre-proj-nota .btn-just { margin-left:4px; }
