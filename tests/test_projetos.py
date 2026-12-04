@@ -212,3 +212,25 @@ def test_rf_dividido_por_linha_de_indireta(sessao):
             type("C", (), {"orcado": {fonte: {**ctx.orcado[fonte], "dados": d}}, "ref_atual": ctx.ref_atual})(), fonte, dre.TODAS, ctx.ref_atual)
     finally:
         ctx.orcado[fonte]["dados"] = d
+
+
+def test_coluna_sem_linhas_de_projeto_usa_o_rf_que_tem(sessao):
+    """RF SUP e RFs antigos não têm as linhas dos projetos: a sub-linha usa o RF mais recente que tem, e avisa na célula."""
+    from faturamento.projetos import linhas_dre
+    ctx = sessao.ctx
+    fonte = next(n for n, i in ctx.orcado.items() if i["tipo"] == "rf")
+    d = ctx.orcado[fonte]["dados"]
+    extra = pd.DataFrame({"Sup": [d["Sup"].iloc[0]] * 2, "Referencia": [ctx.ref_atual] * 2, "Valor": [700.0, 300.0],
+                          "Rubrica": ["Corte e Religa | CORTE", "Corte e Religa | RELIGAÇÃO"]})
+    ctx.orcado[fonte]["dados"] = pd.concat([d, extra], ignore_index=True)
+    ctx.orcado["RF SUP TESTE"] = {"arquivo": "RF SUP TESTE.xlsx", "tipo": "sup", "dados": d}
+    try:
+        sub = {p: o for p, o, _ in linhas_dre(ctx, dre.TODAS, ctx.ref_atual, "CORTE", [fonte, "RF SUP TESTE"])}
+        o = sub["Corte e Religa"]
+        assert o[fonte] == pytest.approx(700.0) and o["RF SUP TESTE"] == pytest.approx(700.0)
+        assert o.origem == {"RF SUP TESTE": fonte}
+        html = dre.tabela_dre(ctx, dre.TODAS, ctx.ref_atual)
+        assert 'orc-emprestado" data-src="RF SUP TESTE"' in html
+    finally:
+        ctx.orcado[fonte]["dados"] = d
+        del ctx.orcado["RF SUP TESTE"]

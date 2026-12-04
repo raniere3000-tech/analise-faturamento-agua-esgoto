@@ -358,6 +358,36 @@ def _orcado_projeto(ctx, fonte, sup, ref, projeto, classe=None):
     return float(total["Valor"].sum()) if so_uma and len(total) else None
 
 
+def _tem_linhas_de_projeto(ctx, fonte, ref):
+    """O orçado `fonte` tem, no mês, linhas de projeto ("Corte e Religa", "Corte e Religa | CORTE"...)?"""
+    info = ctx.orcado.get(fonte)
+    if not info:
+        return False
+    projetos = {chave_texto(p) for p in (REGRAS.get("projetos_classes") or {})}
+    d = info["dados"]
+    rub = d.loc[d["Referencia"] == ref, "Rubrica"]
+    return bool(len(rub)) and rub.map(lambda r: "|" in str(r) or chave_texto(r) in projetos).any()
+
+
+def fonte_dos_projetos(ctx, fonte, ref):
+    """De que planilha sai o orçado dos projetos na coluna `fonte`: dela mesma, se tiver as linhas dos projetos; senão (o RF SUP
+    e os RFs antigos não têm), do RF mais recente que tem (ex.: RF03T26). None se nenhum tiver."""
+    from .dre import _ordem_rf, fonte_substituta, fontes_rf
+    propria = fonte_substituta(ctx, fonte, ref) or fonte
+    if _tem_linhas_de_projeto(ctx, propria, ref):
+        return propria
+    com = [n for n in fontes_rf(ctx) if _tem_linhas_de_projeto(ctx, n, ref)]
+    return max(com, key=_ordem_rf) if com else None
+
+
+class OrcadoProjeto(dict):
+    """{coluna de orçado: valor} de uma sub-linha da DRE; `origem` = {coluna: planilha de onde o valor veio, se for outra}."""
+
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self.origem = {}
+
+
 def compat_do_projeto(projeto):
     return classes_compativeis().get(chave_texto(projeto), set())
 
@@ -381,12 +411,20 @@ def linhas_dre(ctx, sup, ref, classe, fontes):
     if not len(av):
         return []
     soma = av.groupby("__projeto")["Valor Parcela"].sum()
-    linhas = [(p, {f: _orcado_projeto(ctx, f, sup, ref, p, classe) for f in fontes}, float(v))
-              for p, v in soma.sort_values(ascending=False).items() if p != SEM_PROJETO]
+    de = {f: fonte_dos_projetos(ctx, f, ref) for f in fontes}
+
+    def orc(p):
+        o = OrcadoProjeto()
+        for f in fontes:
+            o[f] = _orcado_projeto(ctx, de[f], sup, ref, p, classe) if de[f] else None
+            if de[f] and de[f] != f and o[f] is not None:
+                o.origem[f] = de[f]
+        return o
+    linhas = [(p, orc(p), float(v)) for p, v in soma.sort_values(ascending=False).items() if p != SEM_PROJETO]
     ja = {chave_texto(p) for p, _, _ in linhas}
     for p, cls in (REGRAS.get("projetos_classes") or {}).items():   # projeto com orçado na linha e nada faturado no mês
         if classe in cls and chave_texto(p) not in ja:
-            o = {f: _orcado_projeto(ctx, f, sup, ref, p, classe) for f in fontes}
+            o = orc(p)
             if any(v for v in o.values()):
                 linhas.append((p, o, 0.0))
     if SEM_PROJETO in soma.index:
