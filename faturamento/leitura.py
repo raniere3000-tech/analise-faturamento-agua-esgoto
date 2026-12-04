@@ -503,13 +503,21 @@ def _classifica_um(caminho, nome):
             aba_tarifa = abas_de_tarifa(abas, nome)        # estrutura tarifária (tblTarifas) pode vir junto de outro tipo
             if aba_tarifa is not None and "TARIF" in chave_texto(os.path.basename(nome)):
                 return {"tipo": "tarifa", "aba": aba_tarifa}
+            achado, extras = None, []
             for aba in abas:
                 df_head = le_dataframe(caminho, nrows=5, sheet_name=aba)
                 if df_head is None:
                     continue
                 tipo = identifica_tipo(df_head.columns, nome)
-                if tipo != "desconhecido":
-                    return {"tipo": tipo, "aba": aba, **({"aba_tarifa": aba_tarifa} if aba_tarifa is not None else {})}
+                if tipo == "desconhecido":
+                    continue
+                # tabela de frentes e atividades podem estar em qualquer aba (ex.: as duas no mesmo Excel): todas entram
+                if achado is None:
+                    achado = {"tipo": tipo, "aba": aba, **({"aba_tarifa": aba_tarifa} if aba_tarifa is not None else {})}
+                elif tipo in ("frentes", "atividades"):
+                    extras.append({"tipo": tipo, "aba": aba})
+            if achado:
+                return {**achado, **({"extras": extras} if extras else {})}
             if aba_tarifa is not None:
                 return {"tipo": "tarifa", "aba": aba_tarifa}
         else:
@@ -571,6 +579,8 @@ def classifica_arquivos(pasta, progresso=None):
                     cache_arquivos.guarda(caminho, "classe", r)
             if r.get("tipo"):
                 classificados.append({"caminho": caminho, "tipo": r["tipo"], "aba": r.get("aba", 0)})
+                for x in r.get("extras", []):              # outras abas do mesmo livro (frentes / atividades)
+                    classificados.append({"caminho": caminho, "tipo": x["tipo"], "aba": x["aba"]})
                 if r.get("aba_tarifa") is not None:          # livro que também traz a estrutura tarifária
                     classificados.append({"caminho": caminho, "tipo": "tarifa", "aba": r["aba_tarifa"]})
             else:

@@ -148,6 +148,12 @@ def prepara(ctx):
     from .projetos import atribui, resumo_leitura
     atribui(ctx)                                      # faturamento por projeto (equipe que executou a O.S.)
     r = resumo_leitura(ctx)
+    tem_a = getattr(ctx, "atividades", None) is not None and len(ctx.atividades)
+    tem_f = getattr(ctx, "frentes", None) is not None and len(ctx.frentes)
+    if tem_a != tem_f:                                # só um dos dois arquivos do faturamento por projeto
+        avisos.append("Faturamento por projeto: " + ("a tabela de frentes (colunas Grupo de equipes e Frente de Serviços) não foi encontrada"
+                      if tem_a else "o arquivo das atividades executadas (colunas Recurso, Matrícula e Data) não foi encontrado")
+                      + " na pasta nem nas subpastas: sem ela(e), a DRE e as Indiretas não abrem por projeto.")
     if r and r.get("eventos") and not r.get("achados"):
         avisos.append("Faturamento por projeto: nenhum evento de cortes, religações ou fiscalização achou a O.S. no mesmo mês. Confira se "
                       "a Matrícula das atividades é o mesmo número da ligação do serviço avulso e se as datas das atividades são do mês "
