@@ -91,7 +91,8 @@ def _le_tres_colunas(caminho, aba=0):
     alvo = ("RECURSO", "MATRICULA", "DATA")
     if os.path.splitext(caminho)[1].lower() in (".xlsx", ".xlsm"):
         from openpyxl import load_workbook
-        wb = load_workbook(caminho, read_only=True, data_only=True)
+        from .leitura import abre_excel
+        wb = load_workbook(abre_excel(caminho)[0], read_only=True, data_only=True)
         try:
             ws = wb[aba] if isinstance(aba, str) else wb.worksheets[aba or 0]
             idx, linhas = None, []

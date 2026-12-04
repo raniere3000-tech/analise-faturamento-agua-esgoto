@@ -118,3 +118,29 @@ def test_frentes_e_atividades_em_abas_do_mesmo_excel(tmp_path):
         pd.DataFrame({"Grupo de equipe": ["RIOWEB"], "Frente de Serviços": ["Auto Religação"]}).to_excel(w, sheet_name="Frentes", index=False)
     r = _classifica_um(str(caminho), "Servicos/Base servicos.xlsx")
     assert (r["tipo"], r["aba"]) == ("atividades", "Atividades") and r["extras"] == [{"tipo": "frentes", "aba": "Frentes"}]
+
+
+@pytest.mark.parametrize("variante", ["outro_nome", "barra_no_inicio"])
+def test_excel_de_sistema_fora_do_padrao(tmp_path, variante):
+    """Export das atividades gravado por outro sistema: o pandas não reconhece sozinho ("io.excel.zip.reader")."""
+    import zipfile
+    from faturamento.leitura import _classifica_um
+    from faturamento.projetos import processa_atividades
+    padrao = tmp_path / "padrao.xlsx"
+    pd.DataFrame({"Recurso": ["RIOWEB"], "Matrícula": ["0010"], "Data": ["03/11/2026"]}).to_excel(padrao, sheet_name="Atividades", index=False)
+    caminho = tmp_path / "Atividades-INTERIOR_03_11_26.xlsx"
+    with zipfile.ZipFile(padrao) as zi, zipfile.ZipFile(caminho, "w") as zo:
+        for n in zi.namelist():
+            d = zi.read(n)
+            if variante == "outro_nome":
+                if n in ("[Content_Types].xml", "_rels/.rels"):
+                    d = d.replace(b"xl/workbook.xml", b"xl/workbook2.xml")
+                n = {"xl/workbook.xml": "xl/workbook2.xml", "xl/_rels/workbook.xml.rels": "xl/_rels/workbook2.xml.rels"}.get(n, n)
+            else:
+                n = "/" + n
+            zo.writestr(n, d)
+    with pytest.raises(Exception, match="io.excel.zip.reader"):
+        pd.read_excel(caminho)
+    r = _classifica_um(str(caminho), caminho.name)
+    assert (r["tipo"], r["aba"]) == ("atividades", "Atividades")
+    assert processa_atividades(str(caminho), "Atividades")["lig"].tolist() == ["10"]

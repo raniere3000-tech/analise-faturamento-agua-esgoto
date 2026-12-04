@@ -49,7 +49,8 @@ def abas_de_tarifa(nomes_abas, nome_arquivo=""):
 
 def processa_tarifa(caminho, aba):
     """{faixas, minimos} lidos da planilha (vazio se a aba não tiver as colunas esperadas)."""
-    livro = pd.ExcelFile(caminho)
+    from .leitura import livro_excel
+    livro = livro_excel(caminho)
     exig = {"CATEGORIA", "LIMITEINICIAL", "LIMITEFINAL", "TARIFANORMAL"}
     df = _tabela(livro, aba, exig)
     if df is None:                              # aba indicada sem a tabela: procura nas outras

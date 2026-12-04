@@ -19,6 +19,40 @@ from .config import (COLUNAS_CONSUMO, COLUNAS_CRONOGRAMA, COLUNAS_ECONOMIA_TODAS
 # Erros esperados ao abrir/ler planilhas e CSVs (arquivo corrompido, formato inesperado, falta de leitor)
 ERROS_LEITURA = (OSError, ValueError, ImportError, KeyError, zipfile.BadZipFile)
 
+
+def abre_excel(caminho):
+    """(fonte, motor) para pd.read_excel / pd.ExcelFile / openpyxl.
+
+    .xlsx vai sempre pelo openpyxl: a detecção automática do pandas desiste ("io.excel.zip.reader") quando o arquivo
+    vem de um sistema que grava a pasta de trabalho com outro nome interno, como o export das atividades de campo.
+    O openpyxl acha a pasta de trabalho pelo índice do próprio arquivo. Se os nomes internos vierem com barra no
+    começo ou barra invertida, o arquivo é remontado na memória com os nomes no padrão."""
+    if os.path.splitext(caminho)[1].lower() not in (".xlsx", ".xlsm"):
+        return caminho, None
+    try:
+        with zipfile.ZipFile(caminho) as zf:
+            nomes = zf.namelist()
+            if not any(n.startswith("/") or "\\" in n for n in nomes):
+                return caminho, "openpyxl"
+            saida = io.BytesIO()
+            with zipfile.ZipFile(saida, "w", zipfile.ZIP_DEFLATED) as novo:
+                for n in nomes:
+                    novo.writestr(n.replace("\\", "/").lstrip("/"), zf.read(n))
+    except zipfile.BadZipFile:
+        return caminho, None                           # não é zip: deixa o pandas dar o erro de sempre
+    saida.seek(0)
+    return saida, "openpyxl"
+
+
+def le_excel(caminho, **opcoes):
+    fonte, motor = abre_excel(caminho)
+    return pd.read_excel(fonte, engine=motor, **opcoes)
+
+
+def livro_excel(caminho):
+    fonte, motor = abre_excel(caminho)
+    return pd.ExcelFile(fonte, engine=motor)
+
 CABECALHOS_CONHECIDOS = COLUNAS_CONSUMO | COLUNAS_FATURA | COLUNAS_CRONOGRAMA
 # Cronograma: o nome da coluna é comparado sem acento/espaço/pontuação ("Qts. Dias", "QTS DIAS", "Qtd Dias" → "Qts. Dias")
 NOMES_CRONOGRAMA = {"GRUPO": "Grupo", "DATADALEITURA": "Data da Leitura", "DATALEITURA": "Data da Leitura",
@@ -65,7 +99,7 @@ def detecta_linha_cabecalho(caminho, sheet_name=0, max_linhas=30):
     ext = os.path.splitext(caminho)[1].lower()
     try:
         if ext in (".xlsx", ".xls"):
-            df_raw = pd.read_excel(caminho, sheet_name=sheet_name, header=None, dtype=str, nrows=max_linhas)
+            df_raw = le_excel(caminho, sheet_name=sheet_name, header=None, dtype=str, nrows=max_linhas)
         else:
             linhas = _texto_csv(caminho, BYTES_CABECALHO).splitlines()[:max_linhas]
             # linhas de título têm menos colunas que o cabeçalho: lê linha a linha para não quebrar o parser
@@ -150,7 +184,7 @@ def le_dataframe(caminho, nrows=None, sheet_name=0, colunas=None):
         except UnicodeDecodeError:
             df = pd.read_csv(caminho, encoding="latin-1", **opcoes)
     elif ext in (".xlsx", ".xls"):
-        df = pd.read_excel(caminho, sheet_name=sheet_name, dtype=str, header=linha_header, nrows=nrows)
+        df = le_excel(caminho, sheet_name=sheet_name, dtype=str, header=linha_header, nrows=nrows)
         if filtro is not None:
             df = df[[c for c in df.columns if filtro(c)]]
     else:
@@ -416,7 +450,7 @@ def processa_cronograma(caminho):
     frames = []
     if ext in (".xlsx", ".xls"):
         try:
-            livro = pd.ExcelFile(caminho)          # abre o arquivo uma vez só (cronograma costuma ter uma aba por mês)
+            livro = livro_excel(caminho)          # abre o arquivo uma vez só (cronograma costuma ter uma aba por mês)
             abas = livro.sheet_names
         except Exception as exc:   # arquivo problemático não derruba a análise; o motivo é informado
             print(f"   ⚠️ Cronograma {nome} não pôde ser aberto ({exc}); ignorado.")
@@ -499,7 +533,7 @@ def _classifica_um(caminho, nome):
     try:
         if caminho.lower().endswith((".xlsx", ".xls")):
             from .tarifa import abas_de_tarifa
-            abas = pd.ExcelFile(caminho).sheet_names
+            abas = livro_excel(caminho).sheet_names
             aba_tarifa = abas_de_tarifa(abas, nome)        # estrutura tarifária (tblTarifas) pode vir junto de outro tipo
             if aba_tarifa is not None and "TARIF" in chave_texto(os.path.basename(nome)):
                 return {"tipo": "tarifa", "aba": aba_tarifa}
