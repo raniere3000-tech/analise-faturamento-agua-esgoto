@@ -234,3 +234,21 @@ def test_coluna_sem_linhas_de_projeto_usa_o_rf_que_tem(sessao):
     finally:
         ctx.orcado[fonte]["dados"] = d
         del ctx.orcado["RF SUP TESTE"]
+
+
+def test_linha_margem_ativo_intangivel_do_rf_na_dre(sessao):
+    """Linha só de orçado: aparece na DRE abaixo das indiretas, com o valor do RF e sem realizado."""
+    ctx = sessao.ctx
+    fonte = next(iter(ctx.orcado))
+    d = ctx.orcado[fonte]["dados"]
+    extra = pd.DataFrame({"Sup": [d["Sup"].iloc[0]], "Referencia": [ctx.ref_atual], "Valor": [1234567.0],
+                          "Rubrica": ["Fat. Bruto - Margem Ativo Intangível"]})
+    ctx.orcado[fonte]["dados"] = pd.concat([d, extra], ignore_index=True)
+    try:
+        assert dre.orcado(ctx, fonte, dre.TODAS, ctx.ref_atual)["mai"] == pytest.approx(1234567.0)
+        html = dre.tabela_dre(ctx, dre.TODAS, ctx.ref_atual)
+        i = html.index("Fat. Bruto - Margem Ativo Intangível")
+        assert html.index("RI Outros - Água") < i < html.index("Economias de Água - Faturadas")
+        assert "1.234.567" in html[i:i + 600]
+    finally:
+        ctx.orcado[fonte]["dados"] = d
