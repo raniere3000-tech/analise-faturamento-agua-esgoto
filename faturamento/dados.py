@@ -11,6 +11,7 @@ NOME_LINHA_DRE = {
     "bruto": "Faturamento Bruto", "dA": "DIRETAS ÁGUA", "dE": "DIRETAS ESGOTO", "iA": "Fat. de água - Indireto",
     "iE": "Fat. de esgoto - Indireto", "canc": "Cancelamento", "ecoA": "Economias de Água - Faturadas",
     "ecoE": "Economias de Esgoto - Faturadas", "volA": "Volume de Água - Faturado", "volE": "Volume de Esgoto - Faturado",
+    "margem": "Fat. Bruto - Margem Ativo Intangível",
 }
 
 
