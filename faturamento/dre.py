@@ -376,7 +376,27 @@ def orcado(ctx, fonte, sup, ref=None):
         chave = linha_do_orcado(rotulo)
         if chave:
             r[chave] = r.get(chave, 0.0) + float(valor)
-    return completa(r)
+    return completa(_indiretas_pela_abertura(r, d))
+
+
+def _indiretas_pela_abertura(r, d):
+    """RF novo: sem as linhas CORTE, RELIGAÇÃO, LNA e SANÇÃO; cada projeto diz na coluna Abertura DRE em que linha entra
+    ("CORTE 75% RELIGAÇÃO 25%"). A linha RI = soma de valor × % dos projetos; RI Outros = o que sobra do Fat. de água -
+    Indireto (projetos sem abertura, ex.: Multa AB). Linha RI que o RF já traz continua valendo."""
+    if "Abertura" not in d.columns or not d["Abertura"].notna().any():
+        return r
+    from .projetos import parse_abertura
+    aloc = {cl: 0.0 for cl in ("CORTE", "RELIGAÇÃO", "LNA", "SANÇÃO")}
+    for ab, valor in zip(d["Abertura"], d["Valor"]):
+        for cl, fr in parse_abertura(ab).items():
+            aloc[cl] = aloc.get(cl, 0.0) + float(valor) * fr
+    r = dict(r)
+    for cl, v in aloc.items():
+        r.setdefault("ri_" + cl, v)
+    if r.get("iA") is not None and "ri_OUTROS" not in r:
+        resto = r["iA"] - sum(r.get("ri_" + cl) or 0.0 for cl in ("CORTE", "RELIGAÇÃO", "LNA", "SANÇÃO"))
+        r["ri_OUTROS"] = 0.0 if abs(resto) < 0.5 else resto
+    return r
 
 
 # ---------- meses e filtros ----------

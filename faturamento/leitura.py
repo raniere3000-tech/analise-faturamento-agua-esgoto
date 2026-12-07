@@ -433,14 +433,19 @@ def processa_orcado(caminho, aba=0):
     print(f"   ⚙️ Processando ORÇADO: {os.path.basename(caminho)}")
     df = le_dataframe(caminho, sheet_name=aba)
     meses = colunas_de_mes(df.columns)
-    longo = df.melt(id_vars=["Sup", "Rubrica"], value_vars=meses, var_name="Mes", value_name="Valor")
+    # RF novo: coluna "Abertura DRE" diz em que linhas de indireta cada projeto entra ("CORTE 75% RELIGAÇÃO 25%", "SANÇÃO")
+    abertura = next((c for c in df.columns if chave_texto(c).startswith("ABERTURA")), None)
+    df = df.assign(Abertura=df[abertura] if abertura else None)
+    longo = df.melt(id_vars=["Sup", "Rubrica", "Abertura"], value_vars=meses, var_name="Mes", value_name="Valor")
     longo["Valor"] = longo["Valor"].map(_numero_orcado)
     longo = longo.dropna(subset=["Valor"])
     longo["Referencia"] = longo["Mes"].map(referencia_mes)
     longo["Sup"] = longo["Sup"].astype(str).str.strip()
     # o RF antigo numera as linhas ("01.01.01.01. Fat. Bruto de água - Direto"): tira o número
     longo["Rubrica"] = longo["Rubrica"].astype(str).str.strip().str.replace(_RE_PREFIXO_NUM, "", regex=True)
-    return longo[["Sup", "Rubrica", "Referencia", "Valor"]]
+    ab = longo["Abertura"].astype(str).str.strip()
+    longo["Abertura"] = ab.where(longo["Abertura"].notna() & ~ab.isin(["", "nan", "None"]), None)
+    return longo[["Sup", "Rubrica", "Referencia", "Valor", "Abertura"]]
 
 
 def processa_cronograma(caminho):

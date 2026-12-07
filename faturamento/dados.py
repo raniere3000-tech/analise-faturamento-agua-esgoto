@@ -54,9 +54,12 @@ def _mapeamento_orcado(ctx):
         d = d[d["Referencia"] == ctx.ref_atual]
         linhas = []
         vistos = set()
-        for rub, sup, valor in zip(d["Rubrica"], d["Sup"], d["Valor"]):
+        abert = d["Abertura"] if "Abertura" in d.columns else [None] * len(d)
+        for rub, sup, valor, ab in zip(d["Rubrica"], d["Sup"], d["Valor"], abert):
             linha = linha_do_orcado(chave_texto(rub))
             destino = NOME_LINHA_DRE.get(linha, "Soma (calculada)" if linha and linha.startswith("ri_") else "não usada na DRE")
+            if linha is None and isinstance(ab, str) and ab:     # RF novo: projeto com a coluna Abertura DRE
+                destino = f"Projeto → {ab} (soma nas linhas RI)"
             if (rub, sup) in vistos:
                 continue
             vistos.add((rub, sup))

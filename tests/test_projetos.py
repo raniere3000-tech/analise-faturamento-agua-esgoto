@@ -62,8 +62,8 @@ def test_cada_evento_ganha_a_frente_da_equipe_e_a_soma_bate_com_a_classe(sessao)
     ctx = sessao.ctx
     av = ctx.avulso[ctx.avulso["Referencia"] == ctx.ref_atual]
     # projeto = linha do RF (regras.json "projetos_rf"); a frente continua guardada
-    assert set(av.loc[av["Classe"] == "CORTE", "__projeto"].dropna()) <= {"Corte e Religa", SEM_PROJETO}
-    assert set(av.loc[av["Classe"] == "RELIGAÇÃO", "__projeto"].dropna()) <= {"Corte e Religa", SEM_PROJETO}
+    assert set(av.loc[av["Classe"] == "CORTE", "__projeto"].dropna()) <= {"Corte e Religação", SEM_PROJETO}
+    assert set(av.loc[av["Classe"] == "RELIGAÇÃO", "__projeto"].dropna()) <= {"Corte e Religação", SEM_PROJETO}
     assert set(av.loc[av["Classe"] == "CORTE", "__frente"].dropna()) <= {"Corte", SEM_PROJETO}
     assert (av.loc[av["Classe"] == "CORTE", "__equipe"].dropna() != "RIOLTRLT").all()      # leitura não leva corte
     assert av.loc[~av["Classe"].isin(["CORTE", "RELIGAÇÃO", "SANÇÃO", "LNA"]), "__projeto"].isna().all()   # outros sem abertura
@@ -205,9 +205,9 @@ def test_rf_dividido_por_linha_de_indireta(sessao):
         assert _orcado_projeto(ctx, fonte, dre.TODAS, ctx.ref_atual, "Corte e Religa", "SANÇÃO") == 0.0
         assert _orcado_projeto(ctx, fonte, dre.TODAS, ctx.ref_atual, "Rec. de Cortados") == pytest.approx(300.0)
         rel = {p: o[fonte] for p, o, _ in linhas_dre(ctx, dre.TODAS, ctx.ref_atual, "RELIGAÇÃO", [fonte])}
-        assert rel["Corte e Religa"] == pytest.approx(500.0)
+        assert rel["Corte e Religação"] == pytest.approx(500.0)
         san = {p: o[fonte] for p, o, _ in linhas_dre(ctx, dre.TODAS, ctx.ref_atual, "SANÇÃO", [fonte])}
-        assert san["Rec. de Cortados"] == pytest.approx(300.0)        # aparece mesmo sem nada faturado no mês
+        assert san["Fiscalização de Cortados"] == pytest.approx(300.0)        # aparece mesmo sem nada faturado no mês
         assert dre.orcado(ctx, fonte, dre.TODAS, ctx.ref_atual) == dre.orcado(                       # não mexe nas linhas da DRE
             type("C", (), {"orcado": {fonte: {**ctx.orcado[fonte], "dados": d}}, "ref_atual": ctx.ref_atual})(), fonte, dre.TODAS, ctx.ref_atual)
     finally:
@@ -226,7 +226,7 @@ def test_coluna_sem_linhas_de_projeto_usa_o_rf_que_tem(sessao):
     ctx.orcado["RF SUP TESTE"] = {"arquivo": "RF SUP TESTE.xlsx", "tipo": "sup", "dados": d}
     try:
         sub = {p: o for p, o, _ in linhas_dre(ctx, dre.TODAS, ctx.ref_atual, "CORTE", [fonte, "RF SUP TESTE"])}
-        o = sub["Corte e Religa"]
+        o = sub["Corte e Religação"]
         assert o[fonte] == pytest.approx(700.0) and o["RF SUP TESTE"] == pytest.approx(700.0)
         assert o.origem == {"RF SUP TESTE": fonte}
         html = dre.tabela_dre(ctx, dre.TODAS, ctx.ref_atual)
@@ -252,3 +252,34 @@ def test_linha_margem_ativo_intangivel_do_rf_na_dre(sessao):
         assert "1.234.567" in html[i:i + 600]
     finally:
         ctx.orcado[fonte]["dados"] = d
+
+
+def test_rf_novo_modelo_com_abertura_dre(sessao, tmp_path):
+    """RF novo: coluna Abertura DRE, projetos com código ("[ C&R ] CORTE E RELIGAÇÃO") e sem as linhas CORTE/RELIGAÇÃO/LNA/SANÇÃO.
+    As linhas RI saem da soma dos projetos × %, RI Outros é a sobra, e a sub-linha do projeto leva a parte da linha."""
+    from faturamento.leitura import _classifica_um, processa_orcado
+    from faturamento.projetos import aberturas, linhas_dre
+    ctx = sessao.ctx
+    mm, aa = ctx.ref_atual.split("/")
+    mes = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"][int(mm) - 1] + "/" + aa[2:]
+    sup = ctx.orcado[next(iter(ctx.orcado))]["dados"]["Sup"].iloc[0]
+    linhas = [("Fat. Bruto de água - Indireto", None, 1100.0), ("[ C&R ] CORTE E RELIGAÇÃO", "CORTE 75% RELIGAÇÃO 25%", 800.0),
+              ("[ FISC ] FISCALIZAÇÃO DE CORTADOS", "SANÇÃO", 100.0), ("[ VCG ] VEM COM A GENTE", "LIGAÇÃO NOVA", 100.0),
+              ("[ FISC ] MULTA AB", None, 100.0), ("Fat. Bruto - Margem Ativo Intangível", None, 50.0)]
+    df = pd.DataFrame([{"Sup": sup, "Abertura DRE": ab, "Rubrica": r, mes: v, "jan/30": 1, "fev/30": 1} for r, ab, v in linhas])
+    caminho = tmp_path / "RF09T26.xlsx"
+    df.to_excel(caminho, sheet_name="RF", index=False)
+    assert _classifica_um(str(caminho), caminho.name)["tipo"] == "orcado"
+    longo = processa_orcado(str(caminho), "RF")
+    ctx.orcado["RF09T26"] = {"arquivo": "RF09T26.xlsx", "tipo": "rf", "dados": longo}
+    try:
+        o = dre.orcado(ctx, "RF09T26", dre.TODAS, ctx.ref_atual)
+        assert (o["ri_CORTE"], o["ri_RELIGAÇÃO"], o["ri_SANÇÃO"], o["ri_LNA"], o["ri_OUTROS"]) == (600.0, 200.0, 100.0, 100.0, 100.0)
+        assert o["margem"] == 50.0
+        assert aberturas(ctx)["FISCALIZACAODECORTADOS"] == {"SANÇÃO": 1.0}      # vale mais que o regras.json (CORTE e SANÇÃO)
+        corte = {p: v["RF09T26"] for p, v, _ in linhas_dre(ctx, dre.TODAS, ctx.ref_atual, "CORTE", ["RF09T26"])}
+        assert corte["Corte e Religação"] == pytest.approx(600.0)
+        rel = {p: v["RF09T26"] for p, v, _ in linhas_dre(ctx, dre.TODAS, ctx.ref_atual, "RELIGAÇÃO", ["RF09T26"])}
+        assert rel["Corte e Religação"] == pytest.approx(200.0)
+    finally:
+        del ctx.orcado["RF09T26"]

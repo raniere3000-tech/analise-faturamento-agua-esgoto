@@ -391,31 +391,58 @@
       "COMERCIAL": 20
     }
   },
-  "_comentario_projetos_classes": "Faturamento por projeto: em que linhas de indireta (classes do serviço avulso) cada projeto do RF fatura. O evento faturado vai para o projeto do executor da O.S. só se o projeto estiver ligado à classe; senão fica na Base. Só as classes daqui abrem por projeto. Frente cujo projeto não está aqui (Leitura, Asfalto...) não leva valor: fica na Base.",
+  "_comentario_projetos_classes": "Faturamento por projeto: em que linhas de indireta (classes do serviço avulso) cada projeto fatura. O RF novo traz isso na coluna Abertura DRE, que vale mais que esta lista. O evento faturado vai para o projeto do executor da O.S. só se o projeto estiver ligado à classe; senão fica na Base. Frente cujo projeto não está aqui nem no RF (Leitura, Asfalto...) não leva valor.",
   "projetos_classes": {
-    "VCG": [
-      "LNA"
-    ],
-    "Rec. de Cortados": [
-      "CORTE",
-      "SANÇÃO"
-    ],
-    "Corte e Religa": [
+    "Corte e Religação": [
       "CORTE",
       "RELIGAÇÃO"
     ],
+    "Fiscalização de Cortados": [
+      "CORTE",
+      "SANÇÃO"
+    ],
     "Fiscalização de Ativos": [
       "SANÇÃO"
+    ],
+    "Setorizada": [
+      "SANÇÃO"
+    ],
+    "Vem com a Gente": [
+      "LNA"
+    ],
+    "Crescimento Vegetativo Água": [
+      "LNA"
     ]
   },
-  "_comentario_projetos_rf": "Faturamento por projeto: frente de serviço → linha do RF (orçado) do projeto. O realizado das frentes é somado nessa linha e comparado com o orçado dela. Uma coluna Projeto na tabela de frentes vale mais que esta lista; frente fora daqui é o próprio projeto.",
+  "_comentario_projetos_alias": "Nomes do mesmo projeto em RFs e tabelas diferentes (o RF novo põe um código entre colchetes, ex.: \"[ C&R ] CORTE E RELIGAÇÃO\", que é ignorado). A chave é o nome atual.",
+  "projetos_alias": {
+    "Corte e Religação": [
+      "Corte e Religa",
+      "C&R"
+    ],
+    "Fiscalização de Cortados": [
+      "Rec. de Cortados",
+      "Recuperação de Cortados"
+    ],
+    "Vem com a Gente": [
+      "VCG"
+    ],
+    "Crescimento Vegetativo Água": [
+      "CVA",
+      "CV.A"
+    ],
+    "Setorizada": [
+      "SETZ"
+    ]
+  },
+  "_comentario_projetos_rf": "Faturamento por projeto: frente de serviço → projeto do RF. Uma coluna Projeto na tabela de frentes vale mais que esta lista; frente fora daqui é o próprio projeto.",
   "projetos_rf": {
-    "Corte": "Corte e Religa",
-    "Setorizada": "Corte e Religa",
-    "Auto Religação": "Corte e Religa",
-    "Religação + Impacta cliente": "Corte e Religa",
-    "Pós Corte": "Corte e Religa",
-    "Rec. Cort.": "Rec. de Cortados",
+    "Corte": "Corte e Religação",
+    "Auto Religação": "Corte e Religação",
+    "Religação + Impacta cliente": "Corte e Religação",
+    "Pós Corte": "Corte e Religação",
+    "Setorizada": "Setorizada",
+    "Rec. Cort.": "Fiscalização de Cortados",
     "Fiscalização de ativos": "Fiscalização de Ativos"
   }
 }

@@ -17,6 +17,7 @@ Regras:
 """
 import html
 import json
+import re
 
 import pandas as pd
 
@@ -221,19 +222,84 @@ def _grupo_do_recurso(recursos, grupos):
     return r
 
 
-def classes_compativeis():
-    """{projeto (chave_texto): {classes do avulso}} de regras.json "projetos_classes". Projeto fora da lista não leva valor
-    (Leitura, Asfalto...): o evento fica na Base."""
-    return {chave_texto(p): set(cls) for p, cls in (REGRAS.get("projetos_classes") or {}).items()}
+_RE_CODIGO = re.compile(r"^\s*\[[^\]]*\]\s*")
+_ALIASES = None
 
 
-def classes_abertas():
-    """Classes do avulso que abrem por projeto na DRE e nas Indiretas (as que aparecem em "projetos_classes")."""
-    return {c for cls in classes_compativeis().values() for c in cls}
+def chave_projeto(texto):
+    """Chave do projeto para comparar o RF, a tabela de frentes e o regras.json: sem o código entre colchetes do RF novo
+    ("[ C&R ] CORTE E RELIGAÇÃO" → CORTEERELIGACAO), sem acento, e com os nomes antigos de regras.json "projetos_alias"
+    levados ao nome atual ("Corte e Religa" → CORTEERELIGACAO)."""
+    global _ALIASES
+    if _ALIASES is None:
+        _ALIASES = {}
+        for nome, outros in (REGRAS.get("projetos_alias") or {}).items():
+            k = chave_texto(nome)
+            _ALIASES[k] = k
+            for o in outros:
+                _ALIASES[chave_texto(o)] = k
+    k = chave_texto(_RE_CODIGO.sub("", str(texto)))
+    return _ALIASES.get(k, k)
+
+
+def parse_abertura(texto):
+    """Coluna "Abertura DRE" do RF → {classe: fração}: "CORTE 75% RELIGAÇÃO 25%" → {CORTE: .75, RELIGAÇÃO: .25};
+    "SANÇÃO" → {SANÇÃO: 1}; "LIGAÇÃO NOVA" → {LNA: 1}. Texto sem classe conhecida: {}."""
+    t = "" if texto is None else str(texto).strip()
+    if not t or t.lower() in ("nan", "none"):
+        return {}
+    partes = re.findall(r"([^\d%]+?)\s*(\d+(?:[.,]\d+)?)\s*%", t)
+    if not partes:
+        cl = _classe_do_texto(t)
+        return {cl: 1.0} if cl else {}
+    r = {}
+    for nome, pct in partes:
+        cl = _classe_do_texto(re.sub(r"^[eE]\s+", "", nome.strip(" +-/;,|")))
+        if cl:
+            r[cl] = r.get(cl, 0.0) + float(pct.replace(",", ".")) / 100
+    return r
+
+
+def aberturas(ctx):
+    """{chave do projeto: {classe: fração}} do RF mais recente que tem a coluna Abertura DRE (vazio se nenhum tiver)."""
+    chave = tuple(id(i.get("dados")) for i in (getattr(ctx, "orcado", None) or {}).values())
+    cache = getattr(ctx, "_aberturas", None)
+    if cache is not None and cache[0] == chave:
+        return cache[1]
+    r = {}
+    try:
+        from .dre import _ordem_rf, fontes_rf
+        com = [n for n in fontes_rf(ctx) if ctx.orcado[n]["dados"].get("Abertura") is not None
+               and ctx.orcado[n]["dados"]["Abertura"].notna().any()]
+    except (AttributeError, KeyError):
+        com = []
+    if com:
+        d = ctx.orcado[max(com, key=_ordem_rf)]["dados"]
+        d = d[d["Abertura"].notna()].drop_duplicates("Rubrica", keep="last")
+        for rub, ab in zip(d["Rubrica"], d["Abertura"]):
+            a = parse_abertura(ab)
+            if a:
+                r[chave_projeto(rub)] = a
+    ctx._aberturas = (chave, r)
+    return r
+
+
+def classes_compativeis(ctx=None):
+    """{chave do projeto: {classes do avulso}}: regras.json "projetos_classes" e, por cima, a coluna Abertura DRE do RF novo.
+    Projeto fora da lista não leva valor (Leitura, Asfalto...): o evento fica na Base."""
+    r = {chave_projeto(p): set(cls) for p, cls in (REGRAS.get("projetos_classes") or {}).items()}
+    if ctx is not None:
+        r.update({k: set(a) for k, a in aberturas(ctx).items()})
+    return r
+
+
+def classes_abertas(ctx=None):
+    """Classes do avulso que abrem por projeto na DRE e nas Indiretas."""
+    return {c for cls in classes_compativeis(ctx).values() for c in cls}
 
 
 def _compativel(projeto, classe, compat):
-    return classe in compat.get(chave_texto(projeto), ())
+    return classe in compat.get(chave_projeto(projeto), ())
 
 
 def atribui(ctx):
@@ -250,7 +316,8 @@ def atribui(ctx):
     frentes, ativ = getattr(ctx, "frentes", None), getattr(ctx, "atividades", None)
     if frentes is None or not len(frentes) or ativ is None or not len(ativ) or "N. da Ligacao" not in av.columns:
         return
-    compat, abertas = classes_compativeis(), classes_abertas()
+    compat = classes_compativeis(ctx)
+    abertas = {c for cls in compat.values() for c in cls}
     g = _grupo_do_recurso(ativ["recurso"].unique(), frentes["grupo"].tolist())
     info = frentes.set_index("grupo")
     a = ativ.assign(grupo=ativ["recurso"].map(g))
@@ -310,7 +377,8 @@ def _classe_do_texto(texto):
         if k in {chave_texto(n) for n in nomes if n}:
             return cl
     extra = {"CORTES": "CORTE", "RECORTE": "CORTE", "RELIGACOES": "RELIGAÇÃO", "LIGACOES": "LNA", "LIGACOESAGUA": "LNA",
-             "FISCALIZACAO": "SANÇÃO", "SANCOES": "SANÇÃO", "RIFISCALIZACAO": "SANÇÃO"}
+             "FISCALIZACAO": "SANÇÃO", "SANCOES": "SANÇÃO", "RIFISCALIZACAO": "SANÇÃO", "LIGACAONOVA": "LNA",
+             "LIGACOESNOVAS": "LNA", "LIGACAONOVAAGUA": "LNA", "LIGACAODEAGUA": "LNA"}
     return extra.get(k)
 
 
@@ -320,8 +388,8 @@ def _divide_rubrica(rubrica):
     if "|" in texto:
         proj, linha = texto.split("|", 1)
         cl = _classe_do_texto(linha)
-        return chave_texto(proj), cl if cl else "?"
-    return chave_texto(texto), None
+        return chave_projeto(proj), cl if cl else "?"
+    return chave_projeto(texto), None
 
 
 def _orcado_projeto(ctx, fonte, sup, ref, projeto, classe=None):
@@ -341,10 +409,15 @@ def _orcado_projeto(ctx, fonte, sup, ref, projeto, classe=None):
     if not len(d):
         return None
     partes = d["Rubrica"].map(_divide_rubrica)
-    alvo = chave_texto(projeto)
+    alvo = chave_projeto(projeto)
     do_proj = d[partes.map(lambda x: x[0] == alvo)]
     if not len(do_proj):
         return None
+    if "Abertura" in do_proj.columns and do_proj["Abertura"].notna().any():   # RF novo: valor × % da linha de indireta
+        ab = do_proj[do_proj["Abertura"].notna()]
+        if classe is None:
+            return float(ab["Valor"].sum())
+        return float(sum(v * parse_abertura(a).get(classe, 0.0) for v, a in zip(ab["Valor"], ab["Abertura"])))
     linha = partes[do_proj.index].map(lambda x: x[1])
     total, divididas = do_proj[linha.isna()], do_proj[linha.notna()]
     if classe is None:
@@ -354,7 +427,7 @@ def _orcado_projeto(ctx, fonte, sup, ref, projeto, classe=None):
         return float(da_classe["Valor"].sum())
     if len(divididas):                                # o RF divide o projeto, mas não nesta linha: orçado zero aqui
         return 0.0
-    so_uma = compat_do_projeto(projeto) == {classe}
+    so_uma = compat_do_projeto(projeto, ctx) == {classe}
     return float(total["Valor"].sum()) if so_uma and len(total) else None
 
 
@@ -363,10 +436,12 @@ def _tem_linhas_de_projeto(ctx, fonte, ref):
     info = ctx.orcado.get(fonte)
     if not info:
         return False
-    projetos = {chave_texto(p) for p in (REGRAS.get("projetos_classes") or {})}
+    projetos = set(classes_compativeis(ctx))
     d = info["dados"]
-    rub = d.loc[d["Referencia"] == ref, "Rubrica"]
-    return bool(len(rub)) and rub.map(lambda r: "|" in str(r) or chave_texto(r) in projetos).any()
+    d = d[d["Referencia"] == ref]
+    if "Abertura" in d.columns and d["Abertura"].notna().any():
+        return True
+    return bool(len(d)) and d["Rubrica"].map(lambda r: "|" in str(r) or chave_projeto(r) in projetos).any()
 
 
 def fonte_dos_projetos(ctx, fonte, ref):
@@ -388,8 +463,25 @@ class OrcadoProjeto(dict):
         self.origem = {}
 
 
-def compat_do_projeto(projeto):
-    return classes_compativeis().get(chave_texto(projeto), set())
+def compat_do_projeto(projeto, ctx=None):
+    return classes_compativeis(ctx).get(chave_projeto(projeto), set())
+
+
+def nomes_projetos(ctx):
+    """{chave do projeto: nome para mostrar}: o da tabela de frentes, senão o de regras.json, senão o do RF sem o código."""
+    r = {}
+    for info in (getattr(ctx, "orcado", None) or {}).values():
+        d = info["dados"]
+        if "Abertura" in d.columns:
+            for rub in d.loc[d["Abertura"].notna(), "Rubrica"].unique():
+                r.setdefault(chave_projeto(rub), _RE_CODIGO.sub("", str(rub)).strip())
+    for nome in list(REGRAS.get("projetos_classes") or {}) + list(REGRAS.get("projetos_alias") or {}):
+        r[chave_projeto(nome)] = nome
+    fr = getattr(ctx, "frentes", None)
+    if fr is not None:
+        for nome in fr["projeto"].unique():
+            r[chave_projeto(nome)] = nome
+    return r
 
 
 def _avulso_mes(ctx, sup, ref):
@@ -421,9 +513,11 @@ def linhas_dre(ctx, sup, ref, classe, fontes):
                 o.origem[f] = de[f]
         return o
     linhas = [(p, orc(p), float(v)) for p, v in soma.sort_values(ascending=False).items() if p != SEM_PROJETO]
-    ja = {chave_texto(p) for p, _, _ in linhas}
-    for p, cls in (REGRAS.get("projetos_classes") or {}).items():   # projeto com orçado na linha e nada faturado no mês
-        if classe in cls and chave_texto(p) not in ja:
+    ja = {chave_projeto(p) for p, _, _ in linhas}
+    nomes = nomes_projetos(ctx)
+    for k, cls in classes_compativeis(ctx).items():   # projeto com orçado na linha e nada faturado no mês
+        if classe in cls and k not in ja:
+            p = nomes.get(k, k)
             o = orc(p)
             if any(v for v in o.values()):
                 linhas.append((p, o, 0.0))
@@ -489,7 +583,7 @@ def quadro_html(ctx, sup, ref):
                   f'<td class="num">{R(total_v)}</td><td class="num">{R(soma_orc or None)}</td><td></td><td></td>'
                   f'<td class="num">{"R$ " + fmt_num(total_v / n_tot, 2) if n_tot else "–"}</td><td class="num">100%</td></tr>')
     from .dre import NOME_CLASSE
-    classes = ", ".join(NOME_CLASSE.get(c, c) for c in sorted(classes_abertas()))
+    classes = ", ".join(NOME_CLASSE.get(c, c) for c in sorted(classes_abertas(ctx)))
     achou = av[av["__projeto"] != SEM_PROJETO]
     cobre = (f'<b>{fmt_num(len(achou))} de {fmt_num(len(av))} lançamentos</b> acharam a O.S. no mês '
              f'({fmt_num(float(achou["Valor Parcela"].sum()) / total_v * 100 if total_v else 0, 0)}% do valor). ')
