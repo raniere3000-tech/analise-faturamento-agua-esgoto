@@ -56,3 +56,20 @@ def test_forecast_com_seis_meses_capta_queda_e_tem_backtest(seis_meses):
     dados = html[html.index('id="view-dados"'):]
     for trecho in ("grupo × tendência do mês", "Fator aplicado", "Faixa provável", "backtest", "Erro médio absoluto"):
         assert trecho in dados
+
+
+def test_forecast_por_grupo_soma_o_total_da_sup(seis_meses):
+    """Filtro de Grupo da aba Forecast: somando todos os grupos, realizado e forecast batem com a tabela da SUP,
+    e a participação no orçado de cada linha soma 1."""
+    from faturamento.dre import lista_sups
+    from faturamento.previsao import calcula_previsao, grupos_forecast
+    ctx = seis_meses.ctx
+    for sup in lista_sups(ctx):
+        d = calcula_previsao(ctx, sup)
+        G = grupos_forecast(ctx, sup, d)
+        for k in ("dA", "dE", "ecoA", "volE", "ri_CORTE", "iE", "canc"):
+            assert sum(v.get(k, 0) for v in G["r"].values()) == pytest.approx(d["atual"].get(k) or 0, abs=0.05)
+            assert sum(v.get(k, 0) for v in G["f"].values()) == pytest.approx(d["falta"].get(k) or 0, abs=0.05)
+        for k in ("dA", "ecoA", "canc"):
+            assert sum(v.get(k, 0) for v in G["o"].values()) == pytest.approx(1, abs=0.001)
+        assert set(G["f"]) >= {"6", "7", "8"}                  # grupos que faltam têm forecast próprio

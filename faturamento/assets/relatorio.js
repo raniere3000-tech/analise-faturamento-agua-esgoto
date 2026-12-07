@@ -227,6 +227,7 @@ function filtrarPorGrupo() {
     if (typeof varCatDesenhar === 'function') varCatDesenhar();         // aba Análise: variação por categoria / cidade
     if (typeof conCatDesenhar === 'function') conCatDesenhar();         // aba Análise: consumo faturado por categoria, mês a mês
     if (typeof fechDesenhar === 'function') fechDesenhar();             // aba Fechamento (segue a SUP do cabeçalho)
+    try { prevGruposAplicar(); prevRecalcularTodas(); } catch (e) { /* aba Forecast ainda não carregada */ }   // aba Forecast
     if (typeof opDesenhar === 'function') opDesenhar();         // aba One page
 }
 
@@ -1422,14 +1423,15 @@ const prevChave = (tab, k) => `${tab.dataset.mes}|${tab.dataset.prev}|${k}`;
 // Meta 🎯: digitada em "Realizado + Forecast". Fica guardada a meta (não o forecast): a cada leitura nova o forecast vira
 // meta − realizado do dia, e o fechamento continua no valor do plano de ação. Mesma chave da linha + "|meta".
 const prevChaveMeta = (tab, k) => prevChave(tab, k) + '|meta';
-const prevEditavel = (tab) => !!tab.closest('#view-forecast, #view-indiretas');     // não nos clones (Executivo, prints)
+const prevEditavel = (tab) => !!tab.closest('#view-forecast, #view-indiretas') && tab.dataset.filtroGrupo !== '1';     // não nos clones (Executivo, prints)
 
 function prevRecalcular(tab) {
     const linha = k => tab.querySelector(`tr[data-k="${k}"]`);
     const FC = {}, C = {};                       // FC: forecast (editável) · C: realizado + forecast
     PREV_BASICAS.forEach(k => {
         const tr = linha(k); if (!tr) return;
-        const ed = prevEdicoes[prevChave(tab, k)], meta = prevEdicoes[prevChaveMeta(tab, k)], real = prevAttr(tr, 'data-real');
+        const filtro = tab.dataset.filtroGrupo === '1';          // filtro de grupo: forecast automático dos grupos marcados
+        const ed = filtro ? undefined : prevEdicoes[prevChave(tab, k)], meta = filtro ? undefined : prevEdicoes[prevChaveMeta(tab, k)], real = prevAttr(tr, 'data-real');
         FC[k] = meta !== undefined ? meta - (real || 0) : ed !== undefined ? ed : prevAttr(tr, 'data-auto');
         C[k] = (real == null && FC[k] == null) ? null : (real || 0) + (FC[k] || 0);
     });
@@ -1447,7 +1449,8 @@ function prevRecalcular(tab) {
         const k = tr.dataset.k, formato = tr.dataset.fmt, v = C[k] === undefined ? null : C[k];
         const cel = tr.querySelector('.p-prev');
         if (cel && document.activeElement !== cel) cel.textContent = prevFmt(FC[k] === undefined ? null : FC[k], formato);
-        const temMeta = prevEdicoes[prevChaveMeta(tab, k)] !== undefined, mexida = temMeta || prevEdicoes[prevChave(tab, k)] !== undefined;
+        const semEd = tab.dataset.filtroGrupo === '1';
+        const temMeta = !semEd && prevEdicoes[prevChaveMeta(tab, k)] !== undefined, mexida = temMeta || (!semEd && prevEdicoes[prevChave(tab, k)] !== undefined);
         if (cel) cel.classList.toggle('editado', mexida);
         const fech = tr.querySelector('.p-fech');
         if (fech && document.activeElement !== fech) fech.textContent = prevFmt(v, formato);
@@ -1493,6 +1496,7 @@ function prevLinhaAgora(tab, tr, k) {
 }
 document.addEventListener('focusin', e => {
     const cel = e.target.closest && e.target.closest('.prev-edit, .prev-meta-edit'); if (!cel) return;
+    if (cel.closest('table').dataset.filtroGrupo === '1') { cel.blur(); return; }   // com filtro de grupo não edita
     const tab = cel.closest('table'), k = cel.dataset.k, tr = cel.closest('tr'), agora = prevLinhaAgora(tab, tr, k);
     const atual = cel.classList.contains('prev-meta-edit') ? agora.fech : agora.fc;
     cel.textContent = atual == null ? '' : String(Math.round(atual * 100) / 100).replace('.', ',');
@@ -1551,6 +1555,96 @@ function previsaoAlternar(botao) {
     prevSalvar(); previsaoAplicarVisibilidade();
     configAlterada();
 }
+// ===== Aba Forecast × filtro de Grupo: soma só os grupos marcados =====
+// Cada tabela traz, por grupo (script.prev-grupos): r = realizado, f = forecast automático, o = participação no orçado.
+// Orçado filtrado = orçado da SUP × participação dos grupos marcados (média dos últimos meses fechados).
+// Com o filtro, o forecast digitado e as metas 🎯 ficam guardados mas não valem (são da SUP inteira).
+function prevGruposAplicar() {
+    const sel = gruposFiltro();
+    document.querySelectorAll('#view-forecast .prev-card').forEach(card => {
+        const el = card.querySelector('script.prev-grupos'), tab = card.querySelector('table.tabela-previsao');
+        if (!el || !tab) return;
+        let G = el._dados;
+        if (!G) { try { G = el._dados = JSON.parse(el.textContent); } catch (e) { return; } }
+        const todos = Array.from(new Set([].concat(Object.keys(G.r || {}), Object.keys(G.f || {}), Object.keys(G.o || {}))));
+        const marcados = sel ? todos.filter(g => sel.has(normGrupo(g))) : todos;
+        const ativo = !!sel && marcados.length < todos.length;
+        const linhas = Array.from(tab.querySelectorAll('tbody tr[data-k]'));
+        linhas.forEach(tr => {                                   // guarda o original uma vez
+            if (tr.dataset.real0 !== undefined) return;
+            tr.dataset.real0 = tr.getAttribute('data-real') || ''; tr.dataset.auto0 = tr.getAttribute('data-auto') || '';
+            const pr = tr.querySelector('.p-real'); if (pr) tr.dataset.realTxt0 = pr.textContent;
+            tr.querySelectorAll('td[data-tipo="orc"]').forEach(td => { td.dataset.txt0 = td.textContent; });
+            tr.querySelectorAll('.p-dorc, .p-dorcv').forEach(td => { td.dataset.orc0 = td.getAttribute('data-orc') || ''; });
+        });
+        const nota = card.querySelector('.prev-nota-grupos');
+        tab.querySelectorAll('.prev-edit, .prev-meta-edit').forEach(c => c.setAttribute('contenteditable', ativo ? 'false' : 'true'));
+        if (!ativo) {
+            if (tab.dataset.filtroGrupo !== '1') return;
+            delete tab.dataset.filtroGrupo;
+            linhas.forEach(tr => {
+                tr.setAttribute('data-real', tr.dataset.real0); tr.setAttribute('data-auto', tr.dataset.auto0);
+                const pr = tr.querySelector('.p-real'); if (pr) pr.textContent = tr.dataset.realTxt0;
+                tr.querySelectorAll('td[data-tipo="orc"]').forEach(td => { td.textContent = td.dataset.txt0; });
+                tr.querySelectorAll('.p-dorc, .p-dorcv').forEach(td => td.setAttribute('data-orc', td.dataset.orc0));
+            });
+            if (nota) nota.hidden = true;
+            return;
+        }
+        tab.dataset.filtroGrupo = '1';
+        const soma = (obj, k) => marcados.reduce((t, g) => t + (((obj || {})[g] || {})[k] || 0), 0);
+        const fatia = (k) => { const tot = todos.reduce((t, g) => t + (((G.o || {})[g] || {})[k] || 0), 0); return tot ? soma(G.o, k) / tot : 0; };
+        const ks = (o, lista) => lista.some(k => o[k] != null) ? lista.reduce((t, k) => t + (o[k] || 0), 0) : null;
+        const div = (a, b) => (a != null && b) ? a / b : null;
+        const deriva = (o) => {
+            o.dTot = ks(o, ['dA', 'dE']); o.iA = ks(o, PREV_CLASSES_RI); o.bruto = ks(o, ['dTot', 'iA', 'iE']);
+            ['A', 'E'].forEach(s => { o['vm' + s] = div(o['vol' + s], o['eco' + s]); o['tar' + s] = div(o['d' + s], o['vol' + s]); o['tick' + s] = div(o['d' + s], o['eco' + s]); });
+            return o;
+        };
+        const basicas = PREV_BASICAS.filter(k => !/^ev_/.test(k));
+        const R = {}; basicas.forEach(k => { R[k] = soma(G.r, k); }); deriva(R);
+        const porK = {}; linhas.forEach(tr => { porK[tr.dataset.k] = tr; });
+        // orçado de cada fonte: linhas básicas × participação; totais refeitos; bruto e margem pela proporção do bruto
+        const fontes = Array.from(new Set(Array.from(tab.querySelectorAll('td[data-tipo="orc"]')).map(td => td.dataset.src)));
+        const O = {};
+        fontes.forEach(f => {
+            const v0 = {}; linhas.forEach(tr => { const td = tr.querySelector(`td[data-tipo="orc"][data-src="${CSS.escape(f)}"]`); v0[tr.dataset.k] = td ? prevAttr(td, 'data-v') : null; });
+            const o = {}; basicas.forEach(k => { o[k] = v0[k] == null ? null : v0[k] * fatia(k); });
+            if (PREV_CLASSES_RI.every(k => v0[k] == null) && v0.iA != null) {           // RF sem a abertura RI: o total pela fatia das RI
+                const tot = todos.reduce((t, g) => t + PREV_CLASSES_RI.reduce((u, k) => u + ((((G.o || {})[g] || {})[k]) || 0), 0), 0);
+                const sel = marcados.reduce((t, g) => t + PREV_CLASSES_RI.reduce((u, k) => u + ((((G.o || {})[g] || {})[k]) || 0), 0), 0);
+                o.iA = v0.iA * (tot ? sel / tot : 0);
+            }
+            const iA = o.iA; deriva(o); if (o.iA == null) o.iA = iA;
+            const parte = (x) => (x.dA || 0) + (x.dE || 0) + (x.iA || 0) + (x.iE || 0);
+            const prop = parte(v0) ? parte(o) / parte(v0) : 0;      // bruto e margem do RF: pela proporção das partes
+            o.bruto = v0.bruto == null ? null : v0.bruto * prop;
+            if (v0.margem != null) o.margem = v0.margem * prop;
+            O[f] = o;
+        });
+        linhas.forEach(tr => {
+            const k = tr.dataset.k, fmt = tr.dataset.fmt;
+            if (basicas.includes(k)) {
+                tr.setAttribute('data-real', String(R[k]));
+                tr.setAttribute('data-auto', tr.dataset.auto0 === '' ? '' : String(soma(G.f, k)));
+            }
+            const pr = tr.querySelector('.p-real');
+            if (pr) pr.textContent = R[k] === undefined ? tr.dataset.realTxt0 : prevFmt(R[k], fmt);
+            fontes.forEach(f => {
+                const v = O[f][k] === undefined ? null : O[f][k], esc = CSS.escape(f);
+                const td = tr.querySelector(`td[data-tipo="orc"][data-src="${esc}"]`); if (td) td.textContent = prevFmt(v, fmt);
+                tr.querySelectorAll(`.p-dorc[data-src="${esc}"], .p-dorcv[data-src="${esc}"]`).forEach(c => c.setAttribute('data-orc', v == null ? '' : String(v)));
+            });
+        });
+        if (nota) {
+            nota.hidden = false;
+            nota.innerHTML = `<b>Filtro de grupo: ${marcados.length} de ${todos.length} grupos.</b> Realizado e forecast somam só esses grupos; `
+                + 'o orçado é o da SUP × a participação desses grupos em cada linha (média dos últimos meses fechados). '
+                + 'Forecast digitado e metas 🎯 valem só com todos os grupos: marque todos para editar.';
+        }
+    });
+}
+try { prevGruposAplicar(); } catch (e) { /* sem filtro de grupo nesta página */ }
 prevRecalcularTodas(); previsaoAplicarVisibilidade();
 
 

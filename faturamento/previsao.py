@@ -14,6 +14,7 @@ import calendar
 import copy
 import datetime as dt
 import html
+import json
 
 import pandas as pd
 
@@ -291,7 +292,8 @@ def tabela_previsao_html(ctx, sup, ref, linhas_def, atual, falta, editavel=True,
                 "Calculado a partir das linhas editáveis" if editavel else "Mês fechado: sem forecast")
         tds.append(f'<td class="{cls}" data-k="{chave}"{attrs} title="{dica}">{_fmt(auto, formato)}</td>')
         tds.append('<td class="num p-fech">-</td>')
-        tds += [f'<td class="num" data-src="{e(f)}" data-tipo="orc">{_fmt(_valor_linha(orc[f], chave), formato)}</td>' for f in fontes]
+        tds += [f'<td class="num" data-src="{e(f)}" data-tipo="orc" data-v="{_attr(_valor_linha(orc[f], chave))}">'
+                f'{_fmt(_valor_linha(orc[f], chave), formato)}</td>' for f in fontes]
         for f in fontes:
             o = _attr(_valor_linha(orc[f], chave))
             tds.append(f'<td class="num p-dorc" data-src="{e(f)}" data-tipo="dreal" data-orc="{o}">-</td>')
@@ -300,6 +302,83 @@ def tabela_previsao_html(ctx, sup, ref, linhas_def, atual, falta, editavel=True,
                       + "".join(tds) + "</tr>")
     return (f'<div class="tabela-wrap"><table class="tabela-dre tabela-previsao" data-prev="{e(sup)}" data-mes="{ref}"><thead><tr>'
             + "".join(cab) + "</tr></thead><tbody>" + "".join(linhas) + "</tbody></table></div>")
+
+
+def _por_grupo_avulso(ctx, sup, refs):
+    """{ref: {grupo: {ri_X / iE: valor}}} do serviço avulso (indiretas) e {ref: {grupo: canc}} do cancelamento."""
+    from .dre import _filtra
+    from .leitura import chave_grupo
+    ind, canc = {r: {} for r in refs}, {r: {} for r in refs}
+    avu = _filtra(ctx.avulso, sup)
+    if avu is not None and len(avu) and "Grupo" in avu.columns:
+        a = avu[avu["Referencia"].isin(refs)]
+        for (r, g, cl), v in a.groupby(["Referencia", a["Grupo"].astype(str).map(chave_grupo), "Classe"])["Valor Parcela"].sum().items():
+            k = "iE" if cl == "LNE" else "ri_" + cl
+            ind[r].setdefault(g, {})[k] = ind[r].get(g, {}).get(k, 0.0) + float(v)
+    c = _filtra(ctx.cancelamento, sup)
+    if c is not None and len(c) and "Grupo" in c.columns:
+        c = c[c["Referencia de Leitura"].isin(refs)]
+        for (r, g), v in c.groupby(["Referencia de Leitura", c["Grupo"].astype(str).map(chave_grupo)])["Valor Parcela"].sum().items():
+            canc[r][g] = canc[r].get(g, 0.0) + float(v)
+    return ind, canc
+
+
+def grupos_forecast(ctx, sup, dados):
+    """Valores por grupo para o filtro de Grupo da aba Forecast (o navegador soma só os grupos marcados):
+      r: realizado do mês por grupo (linhas básicas);
+      f: forecast por grupo (diretas: projeção do grupo que falta; indiretas: o ritmo por dia útil do próprio grupo;
+         cancelamento: forecast da SUP × participação do grupo);
+      o: participação do grupo no orçado de cada linha = média, nos últimos meses fechados, da fatia do grupo no realizado
+         da SUP (sem histórico da linha: usa a fatia em Diretas Água)."""
+    from .leitura import chave_grupo
+    refs = dados["refs"]
+    ref = ctx.ref_atual
+    ind, canc = _por_grupo_avulso(ctx, sup, list(refs) + [ref])
+    hist = {r: {chave_grupo(g): v for g, v in valores_grupo(ctx, r, sup).items()} for r in refs}
+    chaves = [k for k in LINHAS_BASICAS]
+
+    def linha_mes(dir_g, ind_g, canc_g):
+        grupos = set(dir_g) | set(ind_g) | set(canc_g)
+        return {g: {**{k: v for k, v in (dir_g.get(g) or {}).items() if k in chaves}, **(ind_g.get(g) or {}),
+                    **({"canc": canc_g[g]} if g in canc_g else {})} for g in grupos}
+
+    real = linha_mes({chave_grupo(g): v for g, v in dados["mes_atual"].items()}, ind[ref], canc[ref])
+    # participação média por linha nos meses fechados
+    soma = {}
+    n = {}
+    for r in refs:
+        m = linha_mes(hist[r], ind[r], canc[r])
+        for k in chaves:
+            tot = sum(v.get(k, 0.0) for v in m.values())
+            if not tot:
+                continue
+            n[k] = n.get(k, 0) + 1
+            for g, v in m.items():
+                if v.get(k):
+                    soma.setdefault(g, {})[k] = soma.get(g, {}).get(k, 0.0) + v[k] / tot
+    part = {g: {k: v / n[k] for k, v in d.items()} for g, d in soma.items()}
+    for k in chaves:
+        if k not in n:                      # linha sem histórico: fatia em Diretas Água
+            for g, d in part.items():
+                if "dA" in d:
+                    d[k] = d["dA"]
+    # forecast por grupo
+    fc = {}
+    for g, x in dados["projecao"]["grupos"].items():
+        for sv in ("A", "E"):
+            if sv in x:
+                y = fc.setdefault(chave_grupo(g), {})
+                y["d" + sv], y["eco" + sv], y["vol" + sv] = x[sv]["valor"], x[sv]["eco"], x[sv]["vol"]
+    for g, v in real.items():
+        f = falta_por_dia_util(v, dados["dias"], CLASSES_POR_DIA_UTIL)
+        fc.setdefault(g, {}).update({k: x for k, x in f.items() if x})
+    canc_fc = dados["falta"].get("canc") or 0.0
+    if canc_fc:
+        for g, d in part.items():
+            if d.get("canc"):
+                fc.setdefault(g, {})["canc"] = canc_fc * d["canc"]
+    arred = lambda d: {g: {k: round(float(x), 4) for k, x in v.items() if x} for g, v in d.items()}
+    return {"r": arred(real), "f": arred(fc), "o": arred(part)}
 
 
 def previsao_html(ctx, sup):
@@ -324,7 +403,10 @@ def previsao_html(ctx, sup):
             '<span class="prev-acoes"><button type="button" class="btn-just btn-prev-restaurar" onclick="previsaoRestaurar(this)">↺ Restaurar automático</button>'
             '<button type="button" class="btn-just btn-prev-toggle" onclick="previsaoAlternar(this)">Ocultar forecast</button></span></h2>'
             f'<p class="nota-secao prev-nota">{nota}</p>{painel_dias_uteis_html(ctx.ref_atual, dados["corte"])}'
-            + tabela_previsao_html(ctx, sup, ctx.ref_atual, linhas_def, atual, dados["falta"]) + "</div>")
+            + '<p class="nota-secao prev-nota-grupos" hidden></p>'
+            + tabela_previsao_html(ctx, sup, ctx.ref_atual, linhas_def, atual, dados["falta"])
+            + '<script type="application/json" class="prev-grupos">'
+            + json.dumps(grupos_forecast(ctx, sup, dados), ensure_ascii=False).replace("</", "<\\/") + "</script></div>")
 
 
 # Aba Indiretas: (1) financeiro em R$ e (2) eventos faturados (quantidade), com as mesmas colunas do Forecast
