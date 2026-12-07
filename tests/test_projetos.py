@@ -149,7 +149,7 @@ def test_excel_de_sistema_fora_do_padrao(tmp_path, variante):
             else:
                 n = "/" + n
             zo.writestr(n, d)
-    with pytest.raises(Exception, match="io.excel.zip.reader"):
+    with pytest.raises(Exception):                 # pandas puro não abre (pandas 3: "io.excel.zip.reader"; pandas 2: KeyError)
         pd.read_excel(caminho)
     r = _classifica_um(str(caminho), caminho.name)
     assert (r["tipo"], r["aba"]) == ("atividades", "Atividades")
@@ -283,3 +283,18 @@ def test_rf_novo_modelo_com_abertura_dre(sessao, tmp_path):
         assert rel["Corte e Religação"] == pytest.approx(200.0)
     finally:
         del ctx.orcado["RF09T26"]
+
+
+def test_aviso_rf_com_projetos_sem_abertura():
+    from types import SimpleNamespace
+    from faturamento.dre import _avisos_abertura
+    linhas = pd.DataFrame({"Sup": ["Interior"] * 3, "Rubrica": ["Fat. Bruto de água - Indireto", "[ C&R ] CORTE E RELIGAÇÃO", "[ VCG ] VEM COM A GENTE"],
+                           "Referencia": ["12/2026"] * 3, "Valor": [100.0, 60.0, 40.0]})
+    sem = SimpleNamespace(orcado={"RF03T26": {"arquivo": "RF03T26.xlsx", "tipo": "rf", "dados": linhas.assign(Abertura=None)}})
+    assert "Abertura DRE" in _avisos_abertura(sem)[0]
+    ok = SimpleNamespace(orcado={"RF03T26": {"arquivo": "RF03T26.xlsx", "tipo": "rf",
+                                             "dados": linhas.assign(Abertura=[None, "CORTE 75% RELIGAÇÃO 25%", "LIGAÇÃO NOVA"])}})
+    assert _avisos_abertura(ok) == []
+    ruim = SimpleNamespace(orcado={"RF03T26": {"arquivo": "RF03T26.xlsx", "tipo": "rf",
+                                               "dados": linhas.assign(Abertura=[None, "XPTO", "LIGAÇÃO NOVA"])}})
+    assert "XPTO" in _avisos_abertura(ruim)[0]

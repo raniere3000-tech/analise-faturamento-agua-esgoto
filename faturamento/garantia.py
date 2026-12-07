@@ -163,6 +163,7 @@ def gera_aba_garantia_html(ctx):
     dados = {"refAtual": ctx.ref_atual, "mesAtual": ctx.mes_atual, "refs": fechados, "top": TOP, "colunas": COLUNAS, "linhas": linhas}
     b64 = base64.b64encode(gzip.compress(json.dumps(dados, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))).decode("ascii")
     tarifa = getattr(ctx, "tarifa", None) or {}
+    tarifa_json = json.dumps(tarifa, ensure_ascii=False).replace("</", "<\\/")
     meses = ", ".join(nome_mes(r) for r in fechados) or "nenhum mês fechado na pasta"
     e = lambda v: html.escape(str(v))
     fonte_tarifa = e(tarifa.get("fonte", "padrão"))
@@ -281,5 +282,5 @@ def gera_aba_garantia_html(ctx):
   </div>
 </div>
 <script type="application/octet-stream" id="garantia-dados" data-gz="1">{b64}</script>
-<script type="application/json" id="tarifa-dados">{json.dumps(tarifa, ensure_ascii=False).replace("</", "<\\/")}</script>
+<script type="application/json" id="tarifa-dados">{tarifa_json}</script>
 """
