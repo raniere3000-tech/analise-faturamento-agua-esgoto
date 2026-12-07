@@ -144,6 +144,7 @@ def prepara(ctx):
         avisos.append("Orçado RF não encontrado (planilha com colunas Sup, Rubrica e meses, ex.: RF01T26.xlsx).")
     if not fontes_sup(ctx):
         avisos.append("Orçado SUP não encontrado (mesmo modelo do RF, com \"SUP\" no nome, ex.: RF SUP.xlsx).")
+    avisos += _avisos_abertura(ctx)
     sem_sup = ctx.df_atual[ctx.df_atual["__sup"] == SEM_SUP]
     if len(sem_sup):
         avisos.append(f"{len(sem_sup)} linhas do mês atual sem cidade/SUP identificada (a fatura precisa ter a coluna "
@@ -491,6 +492,29 @@ def _cabecalho(ctx, primeira, fontes, combos, ref=None):
         ths.append(f'<th data-combo="{e(r + "|" + sp)}">Δ R$<br>{html.escape(r)} − {html.escape(sp)}</th>'
                    f'<th data-combo="{e(r + "|" + sp)}">Δ %<br>{html.escape(r)} vs {html.escape(sp)}</th>')
     return "<thead><tr>" + "".join(ths) + "</tr></thead>"
+
+
+def _avisos_abertura(ctx):
+    """RF no modelo novo (linhas de projeto "[ C&R ] ...") sem a coluna Abertura DRE aproveitada: as linhas RI ficam sem orçado."""
+    from .projetos import parse_abertura
+    avisos = []
+    for nome, o in (getattr(ctx, "orcado", None) or {}).items():
+        d = o.get("dados")
+        if d is None or not len(d) or "Rubrica" not in d.columns:
+            continue
+        projetos = d["Rubrica"].astype(str).str.match(r"\s*\[[^\]]+\]")
+        if not projetos.any():
+            continue
+        ab = d["Abertura"] if "Abertura" in d.columns else None
+        if ab is None or not ab.notna().any():
+            avisos.append(f"Orçado {nome} ({o.get('arquivo', '')}): tem linhas de projeto (ex.: {d.loc[projetos, 'Rubrica'].iloc[0]}) "
+                          "mas nenhuma coluna \"Abertura DRE\" preenchida: RI Cortes, Religações, Ligações e Fiscalização ficam sem orçado.")
+            continue
+        sem = sorted({str(a) for a in ab.dropna().unique() if not parse_abertura(a)})
+        if sem:
+            avisos.append(f"Orçado {nome}: Abertura DRE não reconhecida ({', '.join(sem[:5])}); use CORTE, RELIGAÇÃO, "
+                          "LIGAÇÃO NOVA ou SANÇÃO, com % quando dividir (ex.: CORTE 75% RELIGAÇÃO 25%).")
+    return avisos
 
 
 def _orcados_do_mes(ctx, sup, ref, fontes):
