@@ -1557,8 +1557,9 @@ function previsaoAlternar(botao) {
 }
 // ===== Aba Forecast × filtro de Grupo: soma só os grupos marcados =====
 // Cada tabela traz, por grupo (script.prev-grupos): r = realizado, f = forecast automático, o = participação no orçado.
-// Orçado filtrado = orçado da SUP × participação dos grupos marcados (média dos últimos meses fechados).
+// Orçado filtrado = orçado da SUP × participação dos grupos marcados (média dos últimos meses fechados); indiretas sem rateio.
 // Com o filtro, o forecast digitado e as metas 🎯 ficam guardados mas não valem (são da SUP inteira).
+const PREV_SEM_RATEIO = PREV_CLASSES_RI.concat(['iE']);
 function prevGruposAplicar() {
     const sel = gruposFiltro();
     document.querySelectorAll('#view-forecast .prev-card').forEach(card => {
@@ -1609,17 +1610,13 @@ function prevGruposAplicar() {
         const O = {};
         fontes.forEach(f => {
             const v0 = {}; linhas.forEach(tr => { const td = tr.querySelector(`td[data-tipo="orc"][data-src="${CSS.escape(f)}"]`); v0[tr.dataset.k] = td ? prevAttr(td, 'data-v') : null; });
-            const o = {}; basicas.forEach(k => { o[k] = v0[k] == null ? null : v0[k] * fatia(k); });
-            if (PREV_CLASSES_RI.every(k => v0[k] == null) && v0.iA != null) {           // RF sem a abertura RI: o total pela fatia das RI
-                const tot = todos.reduce((t, g) => t + PREV_CLASSES_RI.reduce((u, k) => u + ((((G.o || {})[g] || {})[k]) || 0), 0), 0);
-                const sel = marcados.reduce((t, g) => t + PREV_CLASSES_RI.reduce((u, k) => u + ((((G.o || {})[g] || {})[k]) || 0), 0), 0);
-                o.iA = v0.iA * (tot ? sel / tot : 0);
-            }
-            const iA = o.iA; deriva(o); if (o.iA == null) o.iA = iA;
+            // indiretas (RI, esgoto indireto e margem): orçado cheio do RF, sem rateio por grupo; as demais linhas × participação
+            const o = {}; basicas.forEach(k => { o[k] = v0[k] == null ? null : PREV_SEM_RATEIO.includes(k) ? v0[k] : v0[k] * fatia(k); });
+            deriva(o); if (PREV_CLASSES_RI.every(k => v0[k] == null)) o.iA = v0.iA;
             const parte = (x) => (x.dA || 0) + (x.dE || 0) + (x.iA || 0) + (x.iE || 0);
             const prop = parte(v0) ? parte(o) / parte(v0) : 0;      // bruto e margem do RF: pela proporção das partes
             o.bruto = v0.bruto == null ? null : v0.bruto * prop;
-            if (v0.margem != null) o.margem = v0.margem * prop;
+            if (v0.margem != null) o.margem = v0.margem;
             O[f] = o;
         });
         linhas.forEach(tr => {
@@ -1639,7 +1636,8 @@ function prevGruposAplicar() {
         if (nota) {
             nota.hidden = false;
             nota.innerHTML = `<b>Filtro de grupo: ${marcados.length} de ${todos.length} grupos.</b> Realizado e forecast somam só esses grupos; `
-                + 'o orçado é o da SUP × a participação desses grupos em cada linha (média dos últimos meses fechados). '
+                + 'o orçado das diretas, economias, volume e cancelamento é o da SUP × a participação desses grupos (média dos últimos meses fechados); '
+                + 'o das indiretas (RI, esgoto indireto e margem) fica igual ao RF, sem rateio por grupo. '
                 + 'Forecast digitado e metas 🎯 valem só com todos os grupos: marque todos para editar.';
         }
     });
