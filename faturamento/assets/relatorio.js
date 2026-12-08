@@ -1389,7 +1389,10 @@ document.addEventListener('click', function (e) {
 // ===== Previsão de fechamento (aba DRE): células editáveis, totais refeitos aqui no navegador =====
 const PREV_BASICAS = ['dA', 'dE', 'iE', 'ri_CORTE', 'ri_RELIGAÇÃO', 'ri_LNA', 'ri_SANÇÃO', 'ri_OUTROS', 'ecoA', 'ecoE', 'volA', 'volE', 'canc'];
 const PREV_CLASSES_RI = ['ri_CORTE', 'ri_RELIGAÇÃO', 'ri_LNA', 'ri_SANÇÃO', 'ri_OUTROS'];
-const PREV_EV_RI = PREV_CLASSES_RI.map(k => 'ev_' + k);          // aba Indiretas: eventos faturados
+const PREV_EV_RI = PREV_CLASSES_RI.map(k => 'ev_' + k);
+// indiretas: na aba Forecast não seguem o filtro de Grupo (realizado, forecast, orçado e edição são os da SUP, como na aba Indiretas)
+const PREV_SEM_RATEIO = PREV_CLASSES_RI.concat(['iE']);
+const prevSoAuto = (tab, k) => tab.dataset.filtroGrupo === '1' && !PREV_SEM_RATEIO.includes(k);   // filtro de grupo: linha sem edição          // aba Indiretas: eventos faturados
 PREV_BASICAS.push(...PREV_EV_RI, 'ev_iE');
 const PREV_CHAVE_LS = 'faturamento_previsao_v2';
 let prevEdicoes = {}, prevOculta = false, prevOcultaInd = false;     // "Ocultar forecast": um para a aba Forecast, outro para a Indiretas
@@ -1423,14 +1426,14 @@ const prevChave = (tab, k) => `${tab.dataset.mes}|${tab.dataset.prev}|${k}`;
 // Meta 🎯: digitada em "Realizado + Forecast". Fica guardada a meta (não o forecast): a cada leitura nova o forecast vira
 // meta − realizado do dia, e o fechamento continua no valor do plano de ação. Mesma chave da linha + "|meta".
 const prevChaveMeta = (tab, k) => prevChave(tab, k) + '|meta';
-const prevEditavel = (tab) => !!tab.closest('#view-forecast, #view-indiretas') && tab.dataset.filtroGrupo !== '1';     // não nos clones (Executivo, prints)
+const prevEditavel = (tab, k) => !!tab.closest('#view-forecast, #view-indiretas') && !prevSoAuto(tab, k);     // não nos clones (Executivo, prints)
 
 function prevRecalcular(tab) {
     const linha = k => tab.querySelector(`tr[data-k="${k}"]`);
     const FC = {}, C = {};                       // FC: forecast (editável) · C: realizado + forecast
     PREV_BASICAS.forEach(k => {
         const tr = linha(k); if (!tr) return;
-        const filtro = tab.dataset.filtroGrupo === '1';          // filtro de grupo: forecast automático dos grupos marcados
+        const filtro = prevSoAuto(tab, k);                      // filtro de grupo: forecast automático dos grupos marcados
         const ed = filtro ? undefined : prevEdicoes[prevChave(tab, k)], meta = filtro ? undefined : prevEdicoes[prevChaveMeta(tab, k)], real = prevAttr(tr, 'data-real');
         FC[k] = meta !== undefined ? meta - (real || 0) : ed !== undefined ? ed : prevAttr(tr, 'data-auto');
         C[k] = (real == null && FC[k] == null) ? null : (real || 0) + (FC[k] || 0);
@@ -1449,12 +1452,12 @@ function prevRecalcular(tab) {
         const k = tr.dataset.k, formato = tr.dataset.fmt, v = C[k] === undefined ? null : C[k];
         const cel = tr.querySelector('.p-prev');
         if (cel && document.activeElement !== cel) cel.textContent = prevFmt(FC[k] === undefined ? null : FC[k], formato);
-        const semEd = tab.dataset.filtroGrupo === '1';
+        const semEd = prevSoAuto(tab, k);
         const temMeta = !semEd && prevEdicoes[prevChaveMeta(tab, k)] !== undefined, mexida = temMeta || (!semEd && prevEdicoes[prevChave(tab, k)] !== undefined);
         if (cel) cel.classList.toggle('editado', mexida);
         const fech = tr.querySelector('.p-fech');
         if (fech && document.activeElement !== fech) fech.textContent = prevFmt(v, formato);
-        if (fech && cel && cel.classList.contains('prev-edit') && prevEditavel(tab)) {
+        if (fech && cel && cel.classList.contains('prev-edit') && prevEditavel(tab, k)) {
             if (!fech.classList.contains('prev-meta-edit')) {
                 fech.classList.add('prev-meta-edit'); fech.dataset.k = k;
                 fech.setAttribute('contenteditable', 'true'); fech.setAttribute('spellcheck', 'false');
@@ -1496,7 +1499,7 @@ function prevLinhaAgora(tab, tr, k) {
 }
 document.addEventListener('focusin', e => {
     const cel = e.target.closest && e.target.closest('.prev-edit, .prev-meta-edit'); if (!cel) return;
-    if (cel.closest('table').dataset.filtroGrupo === '1') { cel.blur(); return; }   // com filtro de grupo não edita
+    if (prevSoAuto(cel.closest('table'), cel.dataset.k)) { cel.blur(); return; }   // com filtro de grupo só as indiretas editam
     const tab = cel.closest('table'), k = cel.dataset.k, tr = cel.closest('tr'), agora = prevLinhaAgora(tab, tr, k);
     const atual = cel.classList.contains('prev-meta-edit') ? agora.fech : agora.fc;
     cel.textContent = atual == null ? '' : String(Math.round(atual * 100) / 100).replace('.', ',');
@@ -1559,7 +1562,6 @@ function previsaoAlternar(botao) {
 // Cada tabela traz, por grupo (script.prev-grupos): r = realizado, f = forecast automático, o = participação no orçado.
 // Orçado filtrado = orçado da SUP × participação dos grupos marcados (média dos últimos meses fechados); indiretas sem rateio.
 // Com o filtro, o forecast digitado e as metas 🎯 ficam guardados mas não valem (são da SUP inteira).
-const PREV_SEM_RATEIO = PREV_CLASSES_RI.concat(['iE']);
 function prevGruposAplicar() {
     const sel = gruposFiltro();
     document.querySelectorAll('#view-forecast .prev-card').forEach(card => {
@@ -1579,7 +1581,7 @@ function prevGruposAplicar() {
             tr.querySelectorAll('.p-dorc, .p-dorcv').forEach(td => { td.dataset.orc0 = td.getAttribute('data-orc') || ''; });
         });
         const nota = card.querySelector('.prev-nota-grupos');
-        tab.querySelectorAll('.prev-edit, .prev-meta-edit').forEach(c => c.setAttribute('contenteditable', ativo ? 'false' : 'true'));
+        tab.querySelectorAll('.prev-edit, .prev-meta-edit').forEach(c => c.setAttribute('contenteditable', ativo && !PREV_SEM_RATEIO.includes(c.dataset.k) ? 'false' : 'true'));
         if (!ativo) {
             if (tab.dataset.filtroGrupo !== '1') return;
             delete tab.dataset.filtroGrupo;
@@ -1603,8 +1605,8 @@ function prevGruposAplicar() {
             return o;
         };
         const basicas = PREV_BASICAS.filter(k => !/^ev_/.test(k));
-        const R = {}; basicas.forEach(k => { R[k] = soma(G.r, k); }); deriva(R);
         const porK = {}; linhas.forEach(tr => { porK[tr.dataset.k] = tr; });
+        const R = {}; basicas.forEach(k => { R[k] = PREV_SEM_RATEIO.includes(k) ? (porK[k] && porK[k].dataset.real0 !== '' ? parseFloat(porK[k].dataset.real0) : null) : soma(G.r, k); }); deriva(R);
         // orçado de cada fonte: linhas básicas × participação; totais refeitos; bruto e margem pela proporção do bruto
         const fontes = Array.from(new Set(Array.from(tab.querySelectorAll('td[data-tipo="orc"]')).map(td => td.dataset.src)));
         const O = {};
@@ -1621,7 +1623,9 @@ function prevGruposAplicar() {
         });
         linhas.forEach(tr => {
             const k = tr.dataset.k, fmt = tr.dataset.fmt;
-            if (basicas.includes(k)) {
+            if (PREV_SEM_RATEIO.includes(k)) {           // indiretas: valores da SUP
+                tr.setAttribute('data-real', tr.dataset.real0); tr.setAttribute('data-auto', tr.dataset.auto0);
+            } else if (basicas.includes(k)) {
                 tr.setAttribute('data-real', String(R[k]));
                 tr.setAttribute('data-auto', tr.dataset.auto0 === '' ? '' : String(soma(G.f, k)));
             }
@@ -1635,10 +1639,10 @@ function prevGruposAplicar() {
         });
         if (nota) {
             nota.hidden = false;
-            nota.innerHTML = `<b>Filtro de grupo: ${marcados.length} de ${todos.length} grupos.</b> Realizado e forecast somam só esses grupos; `
-                + 'o orçado das diretas, economias, volume e cancelamento é o da SUP × a participação desses grupos (média dos últimos meses fechados); '
-                + 'o das indiretas (RI, esgoto indireto e margem) fica igual ao RF, sem rateio por grupo. '
-                + 'Forecast digitado e metas 🎯 valem só com todos os grupos: marque todos para editar.';
+            nota.innerHTML = `<b>Filtro de grupo: ${marcados.length} de ${todos.length} grupos.</b> Diretas, economias, volume e cancelamento `
+                + 'somam só esses grupos (orçado = o da SUP × a participação desses grupos, média dos últimos meses fechados), com o forecast automático. '
+                + 'As indiretas (RI, esgoto indireto e margem) ficam com os números da SUP inteira, iguais aos da aba Indiretas, e continuam editáveis. '
+                + 'Forecast digitado e metas 🎯 das diretas, economias, volume e cancelamento valem só com todos os grupos marcados.';
         }
     });
 }
