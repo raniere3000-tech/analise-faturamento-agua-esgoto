@@ -1390,8 +1390,9 @@ document.addEventListener('click', function (e) {
 const PREV_BASICAS = ['dA', 'dE', 'iE', 'ri_CORTE', 'ri_RELIGAÇÃO', 'ri_LNA', 'ri_SANÇÃO', 'ri_OUTROS', 'ecoA', 'ecoE', 'volA', 'volE', 'canc'];
 const PREV_CLASSES_RI = ['ri_CORTE', 'ri_RELIGAÇÃO', 'ri_LNA', 'ri_SANÇÃO', 'ri_OUTROS'];
 const PREV_EV_RI = PREV_CLASSES_RI.map(k => 'ev_' + k);
-// indiretas: na aba Forecast não seguem o filtro de Grupo (realizado, forecast, orçado e edição são os da SUP, como na aba Indiretas)
-const PREV_SEM_RATEIO = PREV_CLASSES_RI.concat(['iE']);
+// Aba Forecast: só o faturamento direto (diretas, economias e volume) segue o filtro de Grupo. Indiretas e cancelamento
+// ficam com realizado, forecast, orçado e edição da SUP inteira (como na aba Indiretas).
+const PREV_SEM_RATEIO = PREV_CLASSES_RI.concat(['iE', 'canc']);
 const prevSoAuto = (tab, k) => tab.dataset.filtroGrupo === '1' && !PREV_SEM_RATEIO.includes(k);   // filtro de grupo: linha sem edição          // aba Indiretas: eventos faturados
 PREV_BASICAS.push(...PREV_EV_RI, 'ev_iE');
 const PREV_CHAVE_LS = 'faturamento_previsao_v2';
@@ -1639,10 +1640,10 @@ function prevGruposAplicar() {
         });
         if (nota) {
             nota.hidden = false;
-            nota.innerHTML = `<b>Filtro de grupo: ${marcados.length} de ${todos.length} grupos.</b> Diretas, economias, volume e cancelamento `
+            nota.innerHTML = `<b>Filtro de grupo: ${marcados.length} de ${todos.length} grupos.</b> Só o faturamento direto (diretas, economias e volume) `
                 + 'somam só esses grupos (orçado = o da SUP × a participação desses grupos, média dos últimos meses fechados), com o forecast automático. '
-                + 'As indiretas (RI, esgoto indireto e margem) ficam com os números da SUP inteira, iguais aos da aba Indiretas, e continuam editáveis. '
-                + 'Forecast digitado e metas 🎯 das diretas, economias, volume e cancelamento valem só com todos os grupos marcados.';
+                + 'Indiretas, margem e cancelamento são independentes dos grupos: ficam com os números da SUP inteira, iguais aos da aba Indiretas, e continuam editáveis. '
+                + 'Forecast digitado e metas 🎯 das diretas, economias e volume valem só com todos os grupos marcados.';
         }
     });
 }
