@@ -373,8 +373,10 @@ def orcado(ctx, fonte, sup, ref=None):
     if sup != TODAS:                       # TODAS soma todas as superintendências da planilha
         d = d[d["Sup"].map(_sup_orcado) == _sup_orcado(sup)]
     r = {}
-    for rotulo, valor in zip(d["Rubrica"].map(chave_texto), d["Valor"]):
-        chave = linha_do_orcado(rotulo)
+    for rub, valor in zip(d["Rubrica"], d["Valor"]):
+        if "|" in str(rub):                # "Projeto | CLASSE": rubrica do projeto, entra pela abertura (abaixo)
+            continue
+        chave = linha_do_orcado(chave_texto(rub))
         if chave:
             r[chave] = r.get(chave, 0.0) + float(valor)
     return completa(_indiretas_pela_abertura(r, d))

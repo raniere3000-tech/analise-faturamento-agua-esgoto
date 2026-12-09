@@ -298,3 +298,40 @@ def test_aviso_rf_com_projetos_sem_abertura():
     ruim = SimpleNamespace(orcado={"RF03T26": {"arquivo": "RF03T26.xlsx", "tipo": "rf",
                                                "dados": linhas.assign(Abertura=[None, "XPTO", "LIGAÇÃO NOVA"])}})
     assert "XPTO" in _avisos_abertura(ruim)[0]
+
+
+def test_rf_com_rubricas_debaixo_dos_projetos(sessao, tmp_path):
+    """RF com a coluna das linhas chamada pelo nome da SUP e as rubricas de cada projeto logo abaixo dele:
+    Corte → RI Cortes, Religação → RI Religações, Notificação → RI Fiscalização, Implantação → RI Ligações - Água.
+    Outros Água e Base entram em Demanda Cliente (a sobra do indireto). Projeto sem rubricas e de uma linha só
+    (Vem com a Gente) vai inteiro para a linha dele."""
+    from faturamento.leitura import _classifica_um, processa_orcado
+    from faturamento.projetos import aberturas, linhas_dre
+    ctx = sessao.ctx
+    mm, aa = ctx.ref_atual.split("/")
+    mes = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"][int(mm) - 1] + "/" + aa[2:]
+    sup = ctx.orcado[next(iter(ctx.orcado))]["dados"]["Sup"].iloc[0]
+    linhas = [("Fat. Bruto de água - Indireto", 1000.0), ("Projeto Rec. Ind. - Água", 1000.0),
+              ("[ C&R ] CORTE E RELIGAÇÃO", 600.0), ("Corte", 300.0), ("Religação", 200.0), ("Outros Água", 60.0), ("Base", 40.0),
+              ("[ HIDR ] FISCALIZAÇÃO DE ATIVOS", 100.0), ("Notificação", 90.0), ("Base", 10.0),
+              ("[ VCG ] VEM COM A GENTE", 50.0),
+              ("[ CV.A ] CRESCIMENTO VEGETATIVO ÁGUA", 250.0), ("Implantação", 230.0), ("Base", 20.0),
+              ("Fat. Bruto de esgoto - Indireto", 0.0)]
+    df = pd.DataFrame([{"Sup": sup, "Interior": r, mes: v, "jan/30": 1, "fev/30": 1} for r, v in linhas])
+    caminho = tmp_path / "RF10T26.xlsx"
+    df.to_excel(caminho, sheet_name="Planilha1", index=False)
+    assert _classifica_um(str(caminho), caminho.name)["tipo"] == "orcado"
+    longo = processa_orcado(str(caminho), "Planilha1")
+    ctx.orcado["RF10T26"] = {"arquivo": "RF10T26.xlsx", "tipo": "rf", "dados": longo}
+    try:
+        o = dre.orcado(ctx, "RF10T26", dre.TODAS, ctx.ref_atual)
+        assert o["iA"] == 1000.0
+        assert (o["ri_CORTE"], o["ri_RELIGAÇÃO"], o["ri_SANÇÃO"], o["ri_LNA"]) == (300.0, 200.0, 90.0, 280.0)
+        assert o["ri_OUTROS"] == pytest.approx(130.0)              # Outros Água 60 + Bases 40 + 10 + 20
+        assert aberturas(ctx)["CORTEERELIGACAO"] == {"CORTE": 1.0, "RELIGAÇÃO": 1.0}
+        corte = {p: v["RF10T26"] for p, v, _ in linhas_dre(ctx, dre.TODAS, ctx.ref_atual, "CORTE", ["RF10T26"])}
+        assert corte["Corte e Religação"] == pytest.approx(300.0)
+        rel = {p: v["RF10T26"] for p, v, _ in linhas_dre(ctx, dre.TODAS, ctx.ref_atual, "RELIGAÇÃO", ["RF10T26"])}
+        assert rel["Corte e Religação"] == pytest.approx(200.0)
+    finally:
+        del ctx.orcado["RF10T26"]
