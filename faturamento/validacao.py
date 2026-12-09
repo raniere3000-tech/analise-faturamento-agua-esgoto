@@ -285,7 +285,7 @@ DESCRICAO_BASES = {
 NOME_BASICA = {"dA": "DIRETAS ÁGUA", "dE": "DIRETAS ESGOTO", "ecoA": "Economias de Água", "ecoE": "Economias de Esgoto",
                "volA": "Volume de Água (m³)", "volE": "Volume de Esgoto (m³)", "iE": "Fat. de esgoto - Indireto (LNE)",
                "ri_CORTE": "RI Cortes/Recorte", "ri_RELIGAÇÃO": "RI Religações", "ri_LNA": "RI Ligações - Água",
-               "ri_SANÇÃO": "RI Fiscalização", "ri_OUTROS": "RI Outros - Água", "canc": "Cancelamento"}
+               "ri_SANÇÃO": "RI Fiscalização", "ri_OUTROS": "Demanda Cliente", "canc": "Cancelamento"}
 
 
 def _moeda(v):
@@ -309,7 +309,7 @@ def _forecast_geral():
          "Para cada grupo que falta: economias × volume por economia × tarifa do próprio grupo (até 6 meses, média ponderada), "
          "corrigidos pelos fatores de tendência dos grupos que já faturaram",
          "As diretas são faturadas por grupo; os grupos já lidos mostram se o mês está caindo ou subindo em economias, consumo e tarifa"],
-        ["Indiretas (RI Cortes, Religações, Ligações de água, Fiscalização, Outros e Fat. de esgoto - Indireto)", "<b>2. Ritmo por dia útil</b>",
+        ["Indiretas (RI Cortes, Religações, Ligações de água, Fiscalização, Demanda Cliente e Fat. de esgoto - Indireto)", "<b>2. Ritmo por dia útil</b>",
          "(Realizado ÷ dias úteis decorridos) × dias úteis que faltam",
          "O serviço avulso acontece todo dia útil; Cortes usam só os dias de corte (sem sextas e vésperas de feriado)"],
         ["Cancelamento", "<b>3. Completar até a média</b>",
@@ -669,7 +669,7 @@ def gera_validacao_html(ctx):
         ["Diretas Água / Esgoto = soma de Valor (R$) das linhas cuja rubrica contém AGUA / ESGOTO",
          "Economias = soma de Economias_Totais e Volume = soma de Consumo Faturado, só onde Consumo Faturado &gt; 0",
          "Volume médio = volume ÷ economias; Tarifa média = valor ÷ volume; Ticket médio = valor ÷ economias",
-         "Indiretas = soma do Valor Parcela do serviço avulso por classe (Corte, Religação, LNA, Sanção, Outros); LNE vai para Fat. de esgoto - Indireto",
+         "Indiretas = soma do Valor Parcela do serviço avulso por classe (Corte, Religação, LNA, Sanção, Outros = Demanda Cliente); LNE vai para Fat. de esgoto - Indireto",
          "Diretas Totais = Água + Esgoto; Faturamento Bruto = Diretas + Indiretas; Cancelamento = soma das rubricas de cancelamento",
          "Orçado = valor do mês na planilha (linhas reconhecidas pelo nome da rubrica); Δ R$ = Realizado − Orçado; Δ % = Realizado ÷ Orçado − 1",
          "Superintendência: vem da cidade (Nome da Localidade) pela relação em regras.json; sem cidade → SEM SUP"],

@@ -4129,7 +4129,7 @@ function opLinhasPrev(D) {
 }
 const OP_ABERTO_FAT = [['dA', 'Diretas água'], ['dE', 'Diretas esgoto'], ['tot', 'Indiretas (água + esgoto)']];
 const OP_ABERTO_IND = [['ri_CORTE', 'Cortes / recorte'], ['ri_RELIGAÇÃO', 'Religações'], ['ri_LNA', 'Ligações de água'],
-    ['ri_SANÇÃO', 'Fiscalização'], ['ri_OUTROS', 'Outros (água)'], ['iA', 'Indiretas água', 'op-sub'], ['iE', 'Esgoto indireto (LNE)', 'op-sub']];
+    ['ri_SANÇÃO', 'Fiscalização'], ['ri_OUTROS', 'Demanda Cliente'], ['iA', 'Indiretas água', 'op-sub'], ['iE', 'Esgoto indireto (LNE)', 'op-sub']];
 // tabela: realizado, forecast, tendência (realizado + forecast) e orçado; no celular ficam realizado, tendência e o desvio
 function opTabAberta(D, L, linhas, total, rotTotal) {
     const comFc = D.vigente && Object.values(L).some((x) => x.t != null);
@@ -4925,7 +4925,7 @@ document.addEventListener('click', (e) => {
 const FECH_LS = 'faturamento_fechamento';
 let fechMapa = {};
 try { fechMapa = JSON.parse(localStorage.getItem(FECH_LS) || '{}') || {}; } catch (e) { fechMapa = {}; }
-const FECH_CLASSES = [['CORTE', 'CORTE DE ÁGUA'], ['RELIGAÇÃO', 'RELIGAÇÕES'], ['LNA', 'LIGAÇÕES DE ÁGUA'], ['SANÇÃO', 'SANÇÕES'], ['OUTROS', 'OUTROS ÁGUA']];
+const FECH_CLASSES = [['CORTE', 'CORTE DE ÁGUA'], ['RELIGAÇÃO', 'RELIGAÇÕES'], ['LNA', 'LIGAÇÕES DE ÁGUA'], ['SANÇÃO', 'SANÇÕES'], ['OUTROS', 'DEMANDA CLIENTE']];
 // campos do fechamento: [chave, rótulo, casas decimais]
 const FECH_CAMPOS = {
     'Diretas (linha do BI)': [['dA', 'Fat. bruto direta água', 2], ['dE', 'Fat. bruto direta esgoto', 2], ['dTot', 'Fat. diretas total', 2],
@@ -4982,7 +4982,7 @@ function fechInterpretar(texto) {
         else if (/LIGA/.test(rot) && /ESGOTO/.test(rot)) cl = 'LNE';
         else if (/LIGA/.test(rot)) cl = 'LNA';
         else if (/SANC|FISCALIZ/.test(rot)) cl = 'SANÇÃO';
-        else if (/OUTROS/.test(rot)) cl = 'OUTROS';
+        else if (/OUTROS|DEMANDA/.test(rot)) cl = 'OUTROS';
         if (!cl) return;
         const n = nums[0];
         if (n.dec) { const k = cl === 'LNE' ? 'iE' : 'ri_' + cl; if (v[k] == null) v[k] = n.v; }        // R$ (com centavos)

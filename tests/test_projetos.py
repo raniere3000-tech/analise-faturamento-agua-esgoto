@@ -248,7 +248,7 @@ def test_linha_margem_ativo_intangivel_do_rf_na_dre(sessao):
         assert dre.orcado(ctx, fonte, dre.TODAS, ctx.ref_atual)["margem"] == pytest.approx(1234567.0)
         html = dre.tabela_dre(ctx, dre.TODAS, ctx.ref_atual)
         i = html.index("Fat. Bruto - Margem Ativo Intangível")
-        assert html.index("RI Outros - Água") < i < html.index("Economias de Água - Faturadas")
+        assert html.index("Demanda Cliente") < i < html.index("Economias de Água - Faturadas")
         assert "1.234.567" in html[i:i + 600]
     finally:
         ctx.orcado[fonte]["dados"] = d
