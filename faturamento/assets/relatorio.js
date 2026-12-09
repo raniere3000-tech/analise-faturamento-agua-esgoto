@@ -1557,7 +1557,7 @@ function previsaoAlternar(botao) {
 }
 // ===== Aba Forecast × filtro de Grupo: soma só os grupos marcados =====
 // Cada tabela traz, por grupo (script.prev-grupos): r = realizado, f = forecast automático, o = participação no orçado.
-// Orçado filtrado = orçado da SUP × participação dos grupos marcados (média dos últimos meses fechados); indiretas sem rateio.
+// O orçado não muda com o filtro: é sempre o do RF / orçado SUP.
 // Com o filtro, o forecast digitado e as metas 🎯 ficam guardados mas não valem (são da SUP inteira).
 function prevGruposAplicar() {
     const sel = gruposFiltro();
@@ -1593,10 +1593,8 @@ function prevGruposAplicar() {
         tab.dataset.filtroGrupo = '1';
         const soma = (obj, k, lista) => (lista || marcados).reduce((t, g) => t + (((obj || {})[g] || {})[k] || 0), 0);
         // diretas: o fechamento = realizado dos grupos marcados + projeção dos grupos que ainda vão faturar (forecast da SUP);
-        // o orçado é rateado por esses mesmos grupos (marcados + os que faltam faturar)
+        // grupos que ainda vão faturar (só para a nota acima da tabela)
         const faltam = todos.filter(g => ((G.f || {})[g] || {}).dA || ((G.f || {})[g] || {}).dE);
-        const doFechamento = Array.from(new Set(marcados.concat(faltam)));
-        const fatia = (k) => { const tot = todos.reduce((t, g) => t + (((G.o || {})[g] || {})[k] || 0), 0); return tot ? soma(G.o, k, doFechamento) / tot : 0; };
         const ks = (o, lista) => lista.some(k => o[k] != null) ? lista.reduce((t, k) => t + (o[k] || 0), 0) : null;
         const div = (a, b) => (a != null && b) ? a / b : null;
         const deriva = (o) => {
@@ -1607,20 +1605,7 @@ function prevGruposAplicar() {
         const basicas = PREV_BASICAS.filter(k => !/^ev_/.test(k));
         const porK = {}; linhas.forEach(tr => { porK[tr.dataset.k] = tr; });
         const R = {}; basicas.forEach(k => { R[k] = PREV_SEM_RATEIO.includes(k) ? (porK[k] && porK[k].dataset.real0 !== '' ? parseFloat(porK[k].dataset.real0) : null) : soma(G.r, k); }); deriva(R);
-        // orçado de cada fonte: linhas básicas × participação; totais refeitos; bruto e margem pela proporção do bruto
-        const fontes = Array.from(new Set(Array.from(tab.querySelectorAll('td[data-tipo="orc"]')).map(td => td.dataset.src)));
-        const O = {};
-        fontes.forEach(f => {
-            const v0 = {}; linhas.forEach(tr => { const td = tr.querySelector(`td[data-tipo="orc"][data-src="${CSS.escape(f)}"]`); v0[tr.dataset.k] = td ? prevAttr(td, 'data-v') : null; });
-            // indiretas (RI, esgoto indireto e margem): orçado cheio do RF, sem rateio por grupo; as demais linhas × participação
-            const o = {}; basicas.forEach(k => { o[k] = v0[k] == null ? null : PREV_SEM_RATEIO.includes(k) ? v0[k] : v0[k] * fatia(k); });
-            deriva(o); if (PREV_CLASSES_RI.every(k => v0[k] == null)) o.iA = v0.iA;
-            const parte = (x) => (x.dA || 0) + (x.dE || 0) + (x.iA || 0) + (x.iE || 0);
-            const prop = parte(v0) ? parte(o) / parte(v0) : 0;      // bruto e margem do RF: pela proporção das partes
-            o.bruto = v0.bruto == null ? null : v0.bruto * prop;
-            if (v0.margem != null) o.margem = v0.margem;
-            O[f] = o;
-        });
+        // orçado: sempre o do RF / SUP inteiro (as células e o Δ % ficam como vieram), com ou sem filtro de grupo
         linhas.forEach(tr => {
             const k = tr.dataset.k, fmt = tr.dataset.fmt;
             if (PREV_SEM_RATEIO.includes(k)) {           // indiretas: valores da SUP
@@ -1631,17 +1616,12 @@ function prevGruposAplicar() {
             }
             const pr = tr.querySelector('.p-real');
             if (pr) pr.textContent = R[k] === undefined ? tr.dataset.realTxt0 : prevFmt(R[k], fmt);
-            fontes.forEach(f => {
-                const v = O[f][k] === undefined ? null : O[f][k], esc = CSS.escape(f);
-                const td = tr.querySelector(`td[data-tipo="orc"][data-src="${esc}"]`); if (td) td.textContent = prevFmt(v, fmt);
-                tr.querySelectorAll(`.p-dorc[data-src="${esc}"], .p-dorcv[data-src="${esc}"]`).forEach(c => c.setAttribute('data-orc', v == null ? '' : String(v)));
-            });
         });
         if (nota) {
             nota.hidden = false;
             nota.innerHTML = `<b>Filtro de grupo: ${marcados.length} de ${todos.length} grupos${faltam.length ? ` (+ ${faltam.length} ainda sem faturar)` : ''}.</b> `
                 + 'Diretas, economias e volume: realizado só dos grupos marcados; forecast = projeção dos grupos que ainda vão faturar (editável); '
-                + 'orçado = o da SUP × a participação dos grupos marcados e dos que faltam faturar (média dos últimos meses fechados). '
+                + 'orçado = o do RF, sem rateio por grupo. '
                 + 'Indiretas, margem e cancelamento são independentes dos grupos: números da SUP inteira, iguais aos da aba Indiretas. '
                 + 'O forecast digitado e as metas 🎯 valem com ou sem filtro.';
         }
