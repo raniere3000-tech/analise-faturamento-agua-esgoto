@@ -278,8 +278,13 @@ def aberturas(ctx):
         d = d[d["Abertura"].notna()].drop_duplicates("Rubrica", keep="last")
         for rub, ab in zip(d["Rubrica"], d["Abertura"]):
             a = parse_abertura(ab)
-            if a:
-                r[chave_projeto(rub)] = a
+            if not a:
+                continue
+            proj, sub = _divide_rubrica(rub)
+            if sub is None:                      # abertura na linha do projeto: "CORTE 75% RELIGAÇÃO 25%"
+                r[proj] = a
+            else:                                # rubricas debaixo do projeto (Corte, Religação...): junta as classes
+                r.setdefault(proj, {}).update({cl: 1.0 for cl in a})
     ctx._aberturas = (chave, r)
     return r
 
@@ -378,7 +383,8 @@ def _classe_do_texto(texto):
             return cl
     extra = {"CORTES": "CORTE", "RECORTE": "CORTE", "RELIGACOES": "RELIGAÇÃO", "LIGACOES": "LNA", "LIGACOESAGUA": "LNA",
              "FISCALIZACAO": "SANÇÃO", "SANCOES": "SANÇÃO", "RIFISCALIZACAO": "SANÇÃO", "LIGACAONOVA": "LNA",
-             "LIGACOESNOVAS": "LNA", "LIGACAONOVAAGUA": "LNA", "LIGACAODEAGUA": "LNA"}
+             "LIGACOESNOVAS": "LNA", "LIGACAONOVAAGUA": "LNA", "LIGACAODEAGUA": "LNA",
+             "NOTIFICACAO": "SANÇÃO", "IMPLANTACAO": "LNA", "OUTROSAGUA": "OUTROS", "DEMANDACLIENTE": "OUTROS"}
     return extra.get(k)
 
 
@@ -416,7 +422,8 @@ def _orcado_projeto(ctx, fonte, sup, ref, projeto, classe=None):
     if "Abertura" in do_proj.columns and do_proj["Abertura"].notna().any():   # RF novo: valor × % da linha de indireta
         ab = do_proj[do_proj["Abertura"].notna()]
         if classe is None:
-            return float(ab["Valor"].sum())
+            tot = do_proj[partes[do_proj.index].map(lambda x: x[1] is None)]
+            return float((tot if len(tot) else ab)["Valor"].sum())
         return float(sum(v * parse_abertura(a).get(classe, 0.0) for v, a in zip(ab["Valor"], ab["Abertura"])))
     linha = partes[do_proj.index].map(lambda x: x[1])
     total, divididas = do_proj[linha.isna()], do_proj[linha.notna()]

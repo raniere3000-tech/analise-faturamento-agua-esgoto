@@ -232,12 +232,42 @@ def colunas_de_mes(colunas):
     return [c for c in colunas if _RE_COL_MES.match(str(c).strip())]
 
 
+def _sup_do_texto(texto):
+    """SUP citada num texto (cabeçalho, aba ou nome de arquivo: "Interior", "RF2T26 Leste.xlsx"), ou None."""
+    from .config import ALIAS_SUP, REGRAS
+    k = chave_texto(texto)
+    for nome in list(REGRAS["superintendencias"]) + list(ALIAS_SUP):
+        if chave_texto(nome) and chave_texto(nome) in k:
+            return ALIAS_SUP.get(chave_texto(nome), nome)
+    return None
+
+
+def coluna_rubrica_orcado(colunas):
+    """Coluna com as linhas do orçado: "Rubrica"; ou, nos modelos sem ela, a primeira coluna que não é mês e cujo
+    cabeçalho é o nome de uma SUP ("Interior", "Leste") ou o título do RF ("RF3T | 2025"). None se não houver."""
+    colunas = list(colunas)
+    if "Rubrica" in colunas:
+        return "Rubrica"
+    meses = set(colunas_de_mes(colunas))
+    for c in colunas:
+        if c in meses or str(c).startswith("Unnamed"):
+            continue
+        k = chave_texto(c)
+        if k in ("SUP", "SUPERINTENDENCIA") or k.startswith("ABERTURA"):
+            continue
+        return c if (_sup_do_texto(c) or k.startswith("RF") or k in ("DESCRICAO", "CONTA", "LINHA")) else None
+    return None
+
+
 def identifica_tipo(colunas, nome=""):
     colunas = set(colunas)
     # eventos faturados do orçado SUP (quantidades): Sup, Rubrica e um ou mais meses, com "evento" no nome do arquivo
     if {"Sup", "Rubrica"}.issubset(colunas) and colunas_de_mes(colunas) and "EVENTO" in chave_texto(nome):
         return "orcado_eventos"
     if {"Sup", "Rubrica"}.issubset(colunas) and len(colunas_de_mes(colunas)) >= 3:
+        return "orcado"
+    # cabeçalho da coluna das linhas com o nome da SUP ("Sup | Interior | jan/26 ...") ou o título do RF
+    if len(colunas_de_mes(colunas)) >= 3 and coluna_rubrica_orcado(colunas) and not COLUNAS_FATURA.issubset(colunas):
         return "orcado"
     # faturamento por projeto: tabela Grupo de equipes × Frente de Serviços e o export das atividades executadas
     from .projetos import eh_atividades, eh_frentes
@@ -427,15 +457,70 @@ def _numero_orcado(v):
     return pd.to_numeric(v, errors="coerce")
 
 
+# RF por projeto: debaixo de cada projeto ("[ C&R ] CORTE E RELIGAÇÃO") vêm as rubricas dele (Corte, Religação,
+# Notificação, Implantação, Outros Água, Base). Cada uma vira a linha "Projeto | CLASSE" e a classe vai para a Abertura:
+# Corte → RI Cortes; Religação → RI Religações; Notificação → RI Fiscalização (sanção); Implantação → RI Ligações - Água.
+# Outros Água e Base ficam sem abertura: entram em Demanda Cliente, que é o que sobra do Fat. de água - Indireto.
+SUB_RUBRICAS_PROJETO = {"CORTE": "CORTE", "RELIGACAO": "RELIGAÇÃO", "NOTIFICACAO": "SANÇÃO", "SANCAO": "SANÇÃO",
+                        "FISCALIZACAO": "SANÇÃO", "IMPLANTACAO": "LNA", "LIGACAONOVA": "LNA", "LNA": "LNA",
+                        "OUTROSAGUA": "OUTROS", "DEMANDACLIENTE": "OUTROS", "BASE": "BASE"}
+ABERTURA_DA_CLASSE = {"CORTE": "CORTE", "RELIGAÇÃO": "RELIGAÇÃO", "SANÇÃO": "SANÇÃO", "LNA": "LIGAÇÃO NOVA"}
+
+
+def _rubricas_dos_projetos(df):
+    """Linhas de rubrica debaixo de cada projeto → "Projeto | CLASSE" com a Abertura da classe. Projeto sem rubricas
+    abaixo e sem Abertura DRE (numa SUP que abre os outros projetos): se fatura numa linha só (regras.json "projetos_classes", ex.: Vem com a Gente → LNA),
+    vai inteiro para ela. RF sem rubricas debaixo dos projetos fica como está."""
+    rub = df["Rubrica"].astype(str).str.strip().tolist()
+    sups = df["Sup"].astype(str).tolist()
+    abert = df["Abertura"].tolist()
+    novos, ab_novas, projeto, sup_atual, com_sub = [], [], None, None, set()
+    for r, s, ab in zip(rub, sups, abert):
+        if s != sup_atual:
+            projeto, sup_atual = None, s
+        if r.startswith("["):
+            projeto = r
+        else:
+            cl = SUB_RUBRICAS_PROJETO.get(chave_texto(r)) if projeto else None
+            if cl:
+                novos.append(f"{projeto} | {cl}")
+                ab_novas.append(ABERTURA_DA_CLASSE.get(cl))
+                com_sub.add((s, projeto))
+                continue
+            projeto = None
+        novos.append(r)
+        ab_novas.append(ab)
+    if not com_sub:
+        return df
+    from .projetos import chave_projeto, classes_compativeis
+    compat = classes_compativeis()
+    sups_com_sub = {s for s, _ in com_sub}            # só nas SUPs que abrem os projetos por rubrica
+    for i, (r, s, ab) in enumerate(zip(novos, sups, ab_novas)):
+        vazio = ab is None or (isinstance(ab, float) and pd.isna(ab)) or str(ab).strip() in ("", "nan", "None")
+        if r.startswith("[") and "|" not in r and s in sups_com_sub and (s, r) not in com_sub and vazio:
+            cls = compat.get(chave_projeto(r)) or set()
+            if len(cls) == 1:
+                ab_novas[i] = ABERTURA_DA_CLASSE.get(next(iter(cls)))
+    return df.assign(Rubrica=novos, Abertura=ab_novas)
+
+
 def processa_orcado(caminho, aba=0):
     """Planilha de orçado (RF / RF SUP): colunas Sup, Rubrica e um mês por coluna.
     Devolve formato longo: Sup, Rubrica, Referencia (MM/AAAA), Valor."""
     print(f"   ⚙️ Processando ORÇADO: {os.path.basename(caminho)}")
     df = le_dataframe(caminho, sheet_name=aba)
     meses = colunas_de_mes(df.columns)
+    col_rub = coluna_rubrica_orcado(df.columns)
+    df = df.rename(columns={col_rub: "Rubrica"}) if col_rub and col_rub != "Rubrica" else df
+    if "Sup" not in df.columns:
+        sup = (_sup_do_texto(col_rub or "") or (_sup_do_texto(aba) if isinstance(aba, str) else None)
+               or _sup_do_texto(os.path.basename(caminho)) or "")
+        df = df.assign(Sup=sup)
+    df = df[df["Rubrica"].notna() & (df["Rubrica"].astype(str).str.strip() != "")]
     # RF novo: coluna "Abertura DRE" diz em que linhas de indireta cada projeto entra ("CORTE 75% RELIGAÇÃO 25%", "SANÇÃO")
     abertura = next((c for c in df.columns if chave_texto(c).startswith("ABERTURA")), None)
     df = df.assign(Abertura=df[abertura] if abertura else None)
+    df = _rubricas_dos_projetos(df)
     longo = df.melt(id_vars=["Sup", "Rubrica", "Abertura"], value_vars=meses, var_name="Mes", value_name="Valor")
     longo["Valor"] = longo["Valor"].map(_numero_orcado)
     longo = longo.dropna(subset=["Valor"])
