@@ -415,7 +415,7 @@ CLASSE_DA_LINHA = {"ri_CORTE": "CORTE", "ri_RELIGAÇÃO": "RELIGAÇÃO", "ri_LNA
 EV_BASICAS = ["ev_" + k for k in CLASSE_DA_LINHA]
 _ROTULOS_IND = [("iA", "Fat. de água - Indireto", True, ""), ("ri_CORTE", "RI Cortes/Recorte", False, "dre-abertura"),
                 ("ri_RELIGAÇÃO", "RI Religações", False, "dre-abertura"), ("ri_LNA", "RI Ligações - Água", False, "dre-abertura"),
-                ("ri_SANÇÃO", "RI Fiscalização", False, "dre-abertura"), ("ri_OUTROS", "RI Outros - Água", False, "dre-abertura"),
+                ("ri_SANÇÃO", "RI Fiscalização", False, "dre-abertura"), ("ri_OUTROS", "Demanda Cliente", False, "dre-abertura"),
                 ("iE", "Fat. de esgoto - Indireto (LNE)", True, ""), ("tot", "Total indiretas (água + esgoto)", True, "")]
 LINHAS_IND_FIN = [(k, r, "moeda", n, c) for k, r, n, c in _ROTULOS_IND]
 LINHAS_IND_EV = [("ev_" + k, r, "num", n, c) for k, r, n, c in _ROTULOS_IND]
@@ -436,7 +436,7 @@ RUBRICA_EVENTO = {
     "RELIGACAO": "ri_RELIGAÇÃO", "RELIGACOES": "ri_RELIGAÇÃO", "RIRELIGACOES": "ri_RELIGAÇÃO",
     "LNA": "ri_LNA", "RILIGACOESAGUA": "ri_LNA", "LIGACOESAGUA": "ri_LNA",
     "SANCAO": "ri_SANÇÃO", "SANCOES": "ri_SANÇÃO", "FISCALIZACAO": "ri_SANÇÃO", "RIFISCALIZACAO": "ri_SANÇÃO",
-    "OUTROS": "ri_OUTROS", "RIOUTROSAGUA": "ri_OUTROS", "OUTROSAGUA": "ri_OUTROS",
+    "OUTROS": "ri_OUTROS", "RIOUTROSAGUA": "ri_OUTROS", "OUTROSAGUA": "ri_OUTROS", "DEMANDACLIENTE": "ri_OUTROS",
     "LNE": "iE", "ESGOTOINDIRETO": "iE", "FATDEESGOTOINDIRETOLNE": "iE", "FATBRUTODEESGOTOINDIRETO": "iE",
 }
 

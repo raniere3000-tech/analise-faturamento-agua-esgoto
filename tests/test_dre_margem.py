@@ -41,7 +41,16 @@ def test_orcado_mostra_a_linha_sem_somar_no_bruto(sessao):
             ctx.__dict__.pop(k, None)
         html = dre.tabela_dre(ctx, dre.TODAS, ctx.ref_atual)
         i = html.index("Fat. Bruto - Margem Ativo Intangível")
-        assert html.index("RI Outros - Água") < i < html.index(">Economias")
+        assert html.index("Demanda Cliente") < i < html.index(">Economias")
         assert "R$ 123.457" in html[i:i + 300]
     finally:
         ctx.orcado[fonte]["dados"] = d
+
+
+def test_demanda_cliente_e_a_linha_ri_outros():
+    """A linha "RI Outros - Água" aparece como "Demanda Cliente"; o RF é lido com os dois nomes."""
+    from faturamento.config import chave_texto
+    from faturamento.dre import LINHAS, linha_do_orcado
+    assert ("ri_OUTROS", "Demanda Cliente", "moeda", False) in LINHAS
+    assert linha_do_orcado(chave_texto("RI Outros - Água")) == "ri_OUTROS"
+    assert linha_do_orcado(chave_texto("Demanda Cliente")) == "ri_OUTROS"

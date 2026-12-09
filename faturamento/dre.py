@@ -23,7 +23,7 @@ TODAS = "TODAS"
 SEM_SUP = "SEM SUP"
 CLASSES_ORDEM = ["CORTE", "RELIGAÇÃO", "LNA", "SANÇÃO", "OUTROS", "LNE"]
 NOME_CLASSE = {"CORTE": "Cortes/Recorte", "RELIGAÇÃO": "Religações", "LNA": "Ligações de água (LNA)",
-               "SANÇÃO": "Fiscalização (sanções)", "OUTROS": "Outros", "LNE": "Ligações de esgoto (LNE)"}
+               "SANÇÃO": "Fiscalização (sanções)", "OUTROS": "Demanda Cliente", "LNE": "Ligações de esgoto (LNE)"}
 
 # (chave, rótulo, formato, negrito) — formato: moeda | num | dec | blank
 LINHAS = [
@@ -34,7 +34,7 @@ LINHAS = [
     ("iA", "Fat. de água - Indireto", "moeda", True),
     ("ri_CORTE", "RI Cortes/Recorte", "moeda", False), ("ri_RELIGAÇÃO", "RI Religações", "moeda", False),
     ("ri_LNA", "RI Ligações - Água", "moeda", False), ("ri_SANÇÃO", "RI Fiscalização", "moeda", False),
-    ("ri_OUTROS", "RI Outros - Água", "moeda", False), (None,) * 4,
+    ("ri_OUTROS", "Demanda Cliente", "moeda", False), (None,) * 4,
     # só orçado (linha do RF): o realizado não tem como ser calculado pela fatura nem pelo serviço avulso
     ("margem", "Fat. Bruto - Margem Ativo Intangível", "moeda", True), (None,) * 4,
     ("ecoA", "Economias de Água - Faturadas", "num", False), ("ecoE", "Economias de Esgoto - Faturadas", "num", False),
@@ -68,7 +68,7 @@ ROTULOS_ORCADO = {chave_texto(k): v for k, v in ROTULOS_ORCADO.items()}
 # Linhas "RI" do RF (metas das indiretas): reconhecidas também com pequenas variações no nome
 # (ex.: "RI Ligações - Água", "RI Ligações Água", "RI Fiscalização - Água").
 _PREFIXOS_RI = [(chave_texto("RI Cortes"), "ri_CORTE"), (chave_texto("RI Religa"), "ri_RELIGAÇÃO"),
-                (chave_texto("RI Ligac"), "ri_LNA"), (chave_texto("RI Fiscaliz"), "ri_SANÇÃO"), (chave_texto("RI Outros"), "ri_OUTROS")]
+                (chave_texto("RI Ligac"), "ri_LNA"), (chave_texto("RI Fiscaliz"), "ri_SANÇÃO"), (chave_texto("RI Outros"), "ri_OUTROS"), (chave_texto("Demanda Cliente"), "ri_OUTROS")]
 
 
 def linha_do_orcado(chave):
@@ -135,7 +135,7 @@ def prepara(ctx):
             avisos.append(f"O arquivo de serviço avulso não tem lançamentos de {nome_mes(ctx.ref_atual)}: indiretas zeradas neste mês.")
         sem_classe = ctx.avulso[ctx.avulso["Classe"].isna()]["Rubrica"].unique()
         if len(sem_classe):
-            avisos.append("Rubricas de serviço avulso fora da relação (contadas em \"RI Outros - Água\"): "
+            avisos.append("Rubricas de serviço avulso fora da relação (contadas em \"Demanda Cliente\"): "
                           + "; ".join(sorted(map(str, sem_classe))[:8]) + (" …" if len(sem_classe) > 8 else ""))
             ctx.avulso["Classe"] = ctx.avulso["Classe"].fillna("OUTROS")
     if ctx.cancelamento is None or not len(ctx.cancelamento):
@@ -621,7 +621,7 @@ def grafico_evolucao(ctx, sup, ref, meses):
 # Analítico do serviço avulso (seta ⬇≡ dos quadros de indiretas): um lançamento por linha, com a classe/linha do quadro em
 # que ele entra, para conferir rubrica × valor faturado. Vai embutido uma vez (CSV em gzip); o navegador filtra mês e SUP.
 LINHA_DO_QUADRO = {"CORTE": "RI Cortes/Recorte", "RELIGAÇÃO": "RI Religações", "LNA": "RI Ligações - Água", "SANÇÃO": "RI Fiscalização",
-                   "OUTROS": "RI Outros - Água", "LNE": "Fat. de esgoto - Indireto (LNE)"}
+                   "OUTROS": "Demanda Cliente", "LNE": "Fat. de esgoto - Indireto (LNE)"}
 
 
 def avulso_analitico(ctx):
