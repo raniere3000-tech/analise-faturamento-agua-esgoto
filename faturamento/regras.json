@@ -391,6 +391,181 @@
       "COMERCIAL": 20
     }
   },
+  "estrutura_tarifaria_nova": {
+    "_comentario": "Tarifa nova (Área A), em vigor a partir de 'vigencia'. Cada leitura é rateada pelos dias: consumo ÷ Qts. Dias do cronograma; os dias antes da vigência vão na estrutura_tarifaria (antiga) e os dias a partir dela nesta. Uma planilha na pasta no formato Área A (Categoria, Minimo, Faixa ate, Tarifa Normal, Tarifa Progressiva) ou com 'nova'/'area' no nome substitui estes valores.",
+    "vigencia": "2026-12-01",
+    "faixas": [
+      [
+        "RESIDENCIAL",
+        0,
+        15,
+        7.4157,
+        8.4955
+      ],
+      [
+        "RESIDENCIAL",
+        16,
+        30,
+        18.69,
+        18.69
+      ],
+      [
+        "RESIDENCIAL",
+        31,
+        45,
+        25.4864,
+        25.4864
+      ],
+      [
+        "RESIDENCIAL",
+        46,
+        60,
+        50.9728,
+        50.9728
+      ],
+      [
+        "RESIDENCIAL",
+        61,
+        99999999999,
+        67.9638,
+        67.9638
+      ],
+      [
+        "SOCIAL",
+        0,
+        15,
+        2.294,
+        2.294
+      ],
+      [
+        "SOCIAL",
+        16,
+        30,
+        18.69,
+        18.69
+      ],
+      [
+        "SOCIAL",
+        31,
+        45,
+        25.4864,
+        25.4864
+      ],
+      [
+        "SOCIAL",
+        46,
+        60,
+        50.9728,
+        50.9728
+      ],
+      [
+        "SOCIAL",
+        61,
+        99999999999,
+        67.9638,
+        67.9638
+      ],
+      [
+        "COMERCIAL",
+        0,
+        20,
+        28.8846,
+        28.8846
+      ],
+      [
+        "COMERCIAL",
+        21,
+        30,
+        50.8879,
+        50.8879
+      ],
+      [
+        "COMERCIAL",
+        31,
+        99999999999,
+        54.371,
+        54.371
+      ],
+      [
+        "PEQ. COMERCIO",
+        0,
+        20,
+        28.8846,
+        28.8846
+      ],
+      [
+        "PEQ. COMERCIO",
+        21,
+        30,
+        50.8879,
+        50.8879
+      ],
+      [
+        "PEQ. COMERCIO",
+        31,
+        99999999999,
+        54.371,
+        54.371
+      ],
+      [
+        "INDUSTRIAL",
+        0,
+        20,
+        44.1765,
+        44.1765
+      ],
+      [
+        "INDUSTRIAL",
+        21,
+        30,
+        46.3853,
+        46.3853
+      ],
+      [
+        "INDUSTRIAL",
+        31,
+        99999999999,
+        54.2861,
+        54.2861
+      ],
+      [
+        "PUBLICA",
+        0,
+        15,
+        11.214,
+        11.214
+      ],
+      [
+        "PUBLICA",
+        16,
+        99999999999,
+        24.8068,
+        24.8068
+      ],
+      [
+        "PUB. ESTADUAL",
+        0,
+        15,
+        9.7888,
+        9.7888
+      ],
+      [
+        "PUB. ESTADUAL",
+        16,
+        99999999999,
+        21.654,
+        21.654
+      ]
+    ],
+    "minimos": {
+      "RESIDENCIAL": 15,
+      "SOCIAL": 15,
+      "INDUSTRIAL": 20,
+      "PUBLICA": 15,
+      "PEQ. COMERCIO": 10,
+      "COMERCIAL": 20
+    }
+  },
   "_comentario_projetos_classes": "Faturamento por projeto: em que linhas de indireta (classes do serviço avulso) cada projeto fatura. O RF novo traz isso na coluna Abertura DRE, que vale mais que esta lista. O evento faturado vai para o projeto do executor da O.S. só se o projeto estiver ligado à classe; senão fica na Base. Frente cujo projeto não está aqui nem no RF (Leitura, Asfalto...) não leva valor.",
   "projetos_classes": {
     "Corte e Religação": [

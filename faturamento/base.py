@@ -162,20 +162,24 @@ def monta_base(ctx):
                              for (c, _), d in zip(ctx.classificacao.get("atividades", []), ativ)])
     # estrutura tarifária: planilha da pasta (a mais recente, se houver mais de uma) ou o padrão do regras.json
     from .tarifa import define_tarifa, processa_tarifa
-    lida, arq_tarifa = None, ""
+    lida, arq_tarifa, nova, arq_nova = None, "", None, ""
     for caminho, aba in ctx.classificacao.get("tarifa", []):
         try:
             t = cache_arquivos.memo(caminho, f"processa_tarifa_{aba}", lambda c=caminho, a=aba: processa_tarifa(c, a))
         except Exception as exc:                   # planilha de tarifa com problema não derruba a análise
             ctx.avisos_base.append(f"Estrutura tarifária em {nome_relativo(caminho, ctx.pasta)} não pôde ser lida ({exc}); usando a padrão.")
             continue
-        if t.get("faixas"):
+        if t.get("faixas") and t.get("nova"):      # tarifa nova (formato Área A, ou "nova"/"área" no nome)
+            nova, arq_nova = t, nome_relativo(caminho, ctx.pasta)
+        elif t.get("faixas"):
             lida, arq_tarifa = t, nome_relativo(caminho, ctx.pasta)
-    define_tarifa(ctx, lida, arq_tarifa)
-    print(f"✅ Estrutura tarifária: {ctx.tarifa['fonte']} ({len(ctx.tarifa['faixas'])} faixas)")
-    if lida:
-        ctx.bases_info_extra = [{"tipo": "Estrutura tarifária", "arquivo": arq_tarifa, "linhas": len(lida["faixas"]), "periodo": "",
-                                 "extra": f"{len(lida['minimos'])} mínimos por economia"}]
+    define_tarifa(ctx, lida, arq_tarifa, nova, arq_nova)
+    print(f"✅ Estrutura tarifária: {ctx.tarifa['fonte']} ({len(ctx.tarifa['faixas'])} faixas)"
+          + (f"; tarifa nova a partir de {ctx.tarifa['vigencia']}: {ctx.tarifa['nova']['fonte']}" if ctx.tarifa.get("nova") else ""))
+    ctx.bases_info_extra = ([{"tipo": "Estrutura tarifária", "arquivo": arq_tarifa, "linhas": len(lida["faixas"]), "periodo": "",
+                              "extra": f"{len(lida['minimos'])} mínimos por economia"}] if lida else []) + \
+        ([{"tipo": "Tarifa nova (reajuste)", "arquivo": arq_nova, "linhas": len(nova["faixas"]), "periodo": f"a partir de {ctx.tarifa.get('vigencia', '')}",
+           "extra": "rateada pelos dias de leitura do cronograma"}] if nova else [])
     print(f"✅ Fatura: {len(fatura_total)} linhas")
     if len(fatura_total) and "Referencia de Leitura" in fatura_total.columns:
         sem_ref = int(fatura_total["Referencia de Leitura"].isna().sum())
@@ -233,7 +237,7 @@ def monta_base(ctx):
     from .situacao_grupo import resumo_situacao_conta
     ctx.situacao_conta_resumo = pd.concat([resumo_situacao_conta(fatura_total, "Grupo", "Referencia de Leitura"),
                                            resumo_situacao_conta(consumo_total, "Grupo_consumo", "Referência")], ignore_index=True)
-    ctx.cronograma_leitura = cronograma_total[[c for c in ("Grupo", "Data da Leitura", "Referencia Cronograma")
+    ctx.cronograma_leitura = cronograma_total[[c for c in ("Grupo", "Data da Leitura", "Qts. Dias", "Referencia Cronograma")
                                                if c in cronograma_total.columns]].copy()
     ctx.situacao_grupo = None
 

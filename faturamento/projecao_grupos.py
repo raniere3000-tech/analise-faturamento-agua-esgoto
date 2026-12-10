@@ -10,6 +10,9 @@ Fatores (tendência do mês): realizado dos grupos que já faturaram ÷ o que o 
 Como no começo do mês há poucos grupos, o fator é "puxado" para 1 conforme a confiança
 (confiança = economias-base dos grupos já faturados ÷ economias-base de todos os grupos).
 Faixa provável (~80%): ±1,28 × raiz da soma dos (coef. de variação histórico do grupo × previsão do grupo)².
+Tarifa nova (reajuste): `reajuste` = {"hist": {ref: {grupo: r}}, "atual": {grupo: r}}, r = 1 + (tarifa nova ÷ antiga − 1) ×
+parte dos dias de leitura do grupo na tarifa nova. A tarifa do histórico é trazida para a antiga (÷ r do mês) e a do
+mês projetado leva o r do grupo — assim o fator de tarifa mede só a tendência, sem o reajuste.
 """
 import math
 
@@ -51,10 +54,20 @@ def _cv(valores):
     return math.sqrt(sum((v - m) ** 2 for v in valores) / (len(valores) - 1)) / abs(m)
 
 
-def projeta(por_mes, refs, atual_grupos, faltam, faturados):
+def _sem_reajuste(x, r):
+    """Valores do grupo trazidos para a tarifa antiga (faturamento ÷ r)."""
+    if not r or r == 1:
+        return x
+    return {**x, "dA": x["dA"] / r, "dE": x["dE"] / r}
+
+
+def projeta(por_mes, refs, atual_grupos, faltam, faturados, reajuste=None):
     """por_mes: {ref: {grupo: {dA, ecoA, volA, dE, ecoE, volE}}} do histórico (refs do mais antigo ao mais novo);
     atual_grupos: {grupo: {...}} do mês projetado (só os já faturados). Devolve forecast, fatores, detalhes e faixa."""
-    hist = {g: [por_mes[r][g] for r in refs if g in por_mes[r]] for g in set(faltam) | set(faturados)}
+    reaj_h = (reajuste or {}).get("hist") or {}
+    reaj = (reajuste or {}).get("atual") or {}
+    hist = {g: [_sem_reajuste(por_mes[r][g], reaj_h.get(r, {}).get(g)) for r in refs if g in por_mes[r]]
+            for g in set(faltam) | set(faturados)}
     bases = {s: {g: base_do_grupo(h, s) for g, h in hist.items() if h} for s in SERVICOS}
     fatores, total = {}, {k + s: 0.0 for s in SERVICOS for k in ("d", "eco", "vol")}
     grupos = {g: {"meses": [r for r in refs if g in por_mes[r]]} for g in faltam if hist.get(g)}
@@ -66,7 +79,7 @@ def projeta(por_mes, refs, atual_grupos, faltam, faturados):
         real_eco = sum(atual_grupos[g]["eco" + s] for g in lidos)
         esp_vol = sum(atual_grupos[g]["eco" + s] * b[g]["vme"] for g in lidos)
         real_vol = sum(atual_grupos[g]["vol" + s] for g in lidos)
-        esp_val = sum(atual_grupos[g]["vol" + s] * b[g]["tar"] for g in lidos)
+        esp_val = sum(atual_grupos[g]["vol" + s] * b[g]["tar"] * reaj.get(g, 1.0) for g in lidos)
         real_val = sum(atual_grupos[g]["d" + s] for g in lidos)
         eco_todos = sum(x["eco"] for x in b.values())
         conf = esp_eco / eco_todos if eco_todos else 0.0
@@ -78,13 +91,14 @@ def projeta(por_mes, refs, atual_grupos, faltam, faturados):
             if g not in b:
                 continue
             x = b[g]
+            r = reaj.get(g, 1.0)
             if x["simples"]:
-                eco, vol, val = x["eco_media"], x["vol_media"], x["valor"]
+                eco, vol, val = x["eco_media"], x["vol_media"], x["valor"] * r
             else:
                 eco = x["eco"] * aplicado["eco"]
                 vol = eco * x["vme"] * aplicado["vme"]
-                val = vol * x["tar"] * aplicado["tar"]
-            grupos[g][s] = {"base": x, "eco": eco, "vol": vol, "valor": val}
+                val = vol * x["tar"] * r * aplicado["tar"]
+            grupos[g][s] = {"base": x, "eco": eco, "vol": vol, "valor": val, "reajuste": r}
             for k, v in (("d", val), ("eco", eco), ("vol", vol)):
                 total[k + s] += v
                 var[k + s] += (_cv([h[k + s] for h in hist[g]]) * v) ** 2

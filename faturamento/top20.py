@@ -78,8 +78,13 @@ def calcula_top20_maior_consumo(ctx, n=20):
             "valor_ant": _ou_none(valor_ant.get(r["N. Ligação"]), 2),
         })
     return {"refAtual": ref, "refAnterior": ref_ant, "linhas": linhas, "colunaSituacao": col_sit or "",
-            "tarifa": getattr(ctx, "tarifa", None),
+            "tarifa": _tarifa_do_mes(ctx, ref, [l["grupo"] for l in linhas]),
             "grupos": _totais_por_grupo(ctx, mes, valor_total, consumo_lig, valor_ant, consumo_ant)}
+
+
+def _tarifa_do_mes(ctx, ref, grupos):
+    from .tarifa import tarifa_do_mes
+    return tarifa_do_mes(ctx, ref, grupos) if getattr(ctx, "tarifa", None) else None
 
 
 def _ou_none(v, casas=None):
