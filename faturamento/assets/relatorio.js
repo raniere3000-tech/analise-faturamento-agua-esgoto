@@ -2543,9 +2543,14 @@ function garVisivel(d) {
     return !garGrupos || garGrupos.has(normGrupo(d.grupo));
 }
 const garEco = (d) => ({ res: d.res || 0, com: d.com || 0, ind: d.ind || 0, pub: d.pub || 0 });
+// dica dos valores pela tarifa: quantos dias da leitura do grupo ficaram na tarifa antiga e na nova
+function garDicaTarifa(d) {
+    const t = d && GAR.tarifa && window.Tarifa && Tarifa.dicaPeriodo ? Tarifa.dicaPeriodo(GAR.tarifa, d.grupo) : '';
+    return t ? ` title="${garEsc(t)}"` : '';
+}
 function garCalculado(d, media) {
     if (!d || media == null || media === '' || !GAR.tarifa || !window.Tarifa) return null;
-    return Tarifa.valor(GAR.tarifa, +media, d.cat, garEco(d), d.esg);
+    return Tarifa.valorNoPeriodo(GAR.tarifa, +media, d.cat, garEco(d), d.esg, d.grupo);
 }
 
 // --- Top 1000 ---
@@ -3132,8 +3137,8 @@ function garDesenharAnalise() {
             + `<td class="num" title="${d ? `Residencial ${garN(d.res)} · Comercial ${garN(d.com)} · Industrial ${garN(d.ind)} · Pública ${garN(d.pub)}` : ''}">${garN(tot)}</td><td>${garEsc(d && d.grupo)}</td>`
             + `<td>${garEsc(d && d.rota)}</td><td>${sit}</td>`
             + `<td class="num"><input class="gar-in gar-media" data-campo="media" inputmode="decimal" value="${it.media == null ? '' : fmtBR(it.media, it.media % 1 ? 2 : 0)}"></td>`
-            + `<td class="num" data-f="vmed">${garR(garCalcItem(it).vmed)}</td>`
-            + `<td class="num" data-f="calc">${garR(calc)}</td>${garCelAnterior(it, garCalcItem(it).ganho)}<td class="num" data-f="atual">${garR(atual)}</td>`
+            + `<td class="num" data-f="vmed"${garDicaTarifa(d)}>${garR(garCalcItem(it).vmed)}</td>`
+            + `<td class="num" data-f="calc"${garDicaTarifa(d)}>${garR(calc)}</td>${garCelAnterior(it, garCalcItem(it).ganho)}<td class="num" data-f="atual">${garR(atual)}</td>`
             + garCelGarantia(garCalcItem(it).ganho)
             + `<td><select class="gar-in" data-campo="motivo">${opt('', '—')}${opt('QUEDA', 'Queda de consumo')}${opt('AUMENTO', 'Aumento de consumo')}${opt('VAZAMENTO', '💧 Vazamento corrigido (manter medido)')}${opt('VISTORIA', '🔎 Aumento em vistoria (faturar média)')}</select>`
             + (garSugereVazamento(it) ? `<button type="button" class="btn-just gar-vaz-sug" data-lig="${garEsc(it.lig)}" title="O retorno ou a Obs. da O.S. falam de vazamento achado/corrigido. Clique para marcar como Vazamento corrigido (manter medido): sai do resultado e não conta como perda.">💧 marcar vazamento</button>` : '')

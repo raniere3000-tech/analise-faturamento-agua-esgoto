@@ -207,6 +207,43 @@ def falta_por_dia_util(atual, du, chaves, prefixo=""):
     return falta
 
 
+def _tipos_por_grupo(ctx, ref):
+    """{grupo: ({res, com, ind, pub} economias, volume m³)} das linhas de água com consumo no mês `ref` (cache)."""
+    cache = ctx.__dict__.setdefault("_tipos_por_grupo", {})
+    if ref in cache:
+        return cache[ref]
+    from .config import COLUNAS_ECONOMIA_TOTAIS
+    b = ctx.base_completa
+    b = b[(b["Referencia de Leitura"] == ref) & (b["__serv"] == "A") & (b["Consumo Faturado"] > 0)]
+    nomes = dict(zip(COLUNAS_ECONOMIA_TOTAIS, ("res", "com", "ind", "pub")))
+    cols = [c for c in COLUNAS_ECONOMIA_TOTAIS if c in b.columns]
+    agg = b.assign(g=b["Grupo"].astype(str).str.strip()).groupby("g")[cols + ["Consumo Faturado"]].sum()
+    cache[ref] = {g: ({nomes[c]: float(r[c]) for c in cols}, float(r["Consumo Faturado"])) for g, r in agg.iterrows()}
+    return cache[ref]
+
+
+def reajustes_tarifa(ctx, refs_hist, grupos):
+    """Reajuste da tarifa nova por grupo e mês: r = 1 + (nova ÷ antiga − 1) × parte dos dias de leitura na nova.
+    nova ÷ antiga sai da estrutura tarifária aplicada às economias e ao volume do grupo no último mês do histórico.
+    None quando não há tarifa nova."""
+    from .tarifa import fracoes_do_mes, reajuste_do_grupo
+    t = getattr(ctx, "tarifa", None) or {}
+    if not t.get("nova") or not refs_hist:
+        return None
+    grupos = sorted({str(g).strip() for g in grupos})
+    tipos = _tipos_por_grupo(ctx, refs_hist[-1])
+    todos_eco = {k: sum(e.get(k, 0) for e, _ in tipos.values()) for k in ("res", "com", "ind", "pub")}
+    geral = reajuste_do_grupo(t, todos_eco, sum(v for _, v in tipos.values()))
+    razao = {g: reajuste_do_grupo(t, *tipos[g]) if g in tipos else geral for g in grupos}
+
+    def do_mes(ref):
+        fr = fracoes_do_mes(ctx, ref, grupos)
+        return {g: 1 + (razao[g] - 1) * fr[g]["f"] for g in grupos}, fr
+    hist = {r: do_mes(r)[0] for r in refs_hist}
+    atual, fr_atual = do_mes(ctx.ref_atual)
+    return {"hist": hist, "atual": atual, "razao": razao, "fracoes": fr_atual, "vigencia": t["vigencia"]}
+
+
 def _calcula_previsao(ctx, sup):
     refs = _refs_base(ctx)
     if not refs:
@@ -223,7 +260,9 @@ def _calcula_previsao(ctx, sup):
     faltam = sorted({g for r in refs for g in por_mes[r]} - set(faturados))
 
     falta = {k: 0.0 for k in LINHAS_BASICAS}
-    proj = projeta(por_mes, refs_hist, mes_atual, faltam, faturados)
+    reaj = reajustes_tarifa(ctx, refs_hist, set(faturados) | set(faltam))
+    proj = projeta(por_mes, refs_hist, mes_atual, faltam, faturados, reaj)
+    proj["reajuste"] = reaj
     for k in LINHAS_POR_GRUPO:
         falta[k] = proj["total"][k]
     # backtest: os meses do histórico simulados como se os últimos grupos ainda não tivessem faturado

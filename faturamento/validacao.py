@@ -342,6 +342,20 @@ def _fmt_k(k, v):
     return _moeda(v) if k in ("dA", "dE") else fmt_num(v, 0)
 
 
+
+def _texto_reajuste(reaj):
+    """Parágrafo do Forecast sobre a tarifa nova (rateio pelos dias de leitura de cada grupo)."""
+    v = reaj.get("vigencia", "")
+    data = f"{v[8:10]}/{v[5:7]}/{v[:4]}" if len(v) >= 10 else v
+    razoes = list((reaj.get("razao") or {}).values())
+    media = sum(razoes) / len(razoes) if razoes else 1.0
+    return ("<p><b>Tarifa nova</b> (a partir de " + html.escape(data) + "): cada grupo leva o reajuste da parte dos seus dias de leitura "
+            "que cai na tarifa nova, pelo cronograma — consumo ÷ dias lidos, os dias antes da vigência na tarifa antiga e os demais "
+            "na nova. Reajuste do grupo = 1 + (tarifa nova ÷ antiga − 1) × dias na nova ÷ dias lidos; nova ÷ antiga sai da estrutura "
+            "tarifária aplicada às economias e ao volume do grupo (em média " + fmt_num((media - 1) * 100, 1) + "%). "
+            "O histórico é trazido para a tarifa antiga antes da média, e o fator de tarifa dos grupos já faturados desconta o "
+            "reajuste de cada um, para não contar o aumento duas vezes.</p>")
+
 def _explica_forecast(ctx, sup):
     """Memória de cálculo do forecast de uma superintendência, com os números do mês."""
     from .formatacao import nome_mes
@@ -381,6 +395,13 @@ def _explica_forecast(ctx, sup):
             linhas_f.append([nomes_s[s], nome, fmt_num(f["bruto"][k], 4) + f" ({pct(f['bruto'][k])})",
                              fmt_num(f["confianca"] * 100, 0) + "%", f"<b>{fmt_num(f['aplicado'][k], 4)} ({pct(f['aplicado'][k])})</b>"])
     tabela_f = _tab(["Serviço", "Fator", "Medido nos grupos já faturados", "Confiança", "Fator aplicado"], linhas_f)
+    reaj = proj.get("reajuste") or {}
+
+    def _reaj_txt(g, x):
+        r = x.get("reajuste", 1.0)
+        fr = (reaj.get("fracoes") or {}).get(g) or {}
+        dias = f" ({fr['depois']} de {fr['dias']} dias na nova)" if fr.get("dias") else ""
+        return f"× {fmt_num(r, 4)}{dias}" if reaj else "—"
     linhas_g = []
     for g, info in proj["grupos"].items():
         for s in ("A", "E"):
@@ -389,11 +410,11 @@ def _explica_forecast(ctx, sup):
                 continue
             b = x["base"]
             if b["simples"]:
-                linhas_g.append([html.escape(g), nomes_s[s], str(len(info["meses"])), "—", "—", "—",
+                linhas_g.append([html.escape(g), nomes_s[s], str(len(info["meses"])), "—", "—", "—", _reaj_txt(g, x),
                                  fmt_num(x["eco"], 0), fmt_num(x["vol"], 0), f"<b>{_moeda(x['valor'])}</b> (média ponderada do valor)"])
             else:
                 linhas_g.append([html.escape(g), nomes_s[s], str(len(info["meses"])), fmt_num(b["eco"], 0), fmt_num(b["vme"], 2),
-                                 fmt_num(b["tar"], 2), fmt_num(x["eco"], 0), fmt_num(x["vol"], 0), f"<b>{_moeda(x['valor'])}</b>"])
+                                 fmt_num(b["tar"], 2), _reaj_txt(g, x), fmt_num(x["eco"], 0), fmt_num(x["vol"], 0), f"<b>{_moeda(x['valor'])}</b>"])
     fx = proj["faixa"]
     linhas_fx = [[NOME_BASICA[k], _fmt_k(k, fx[k][0]), f"<b>{_fmt_k(k, falta[k])}</b>", _fmt_k(k, fx[k][1]),
                   _fmt_k(k, (atual.get(k) or 0) + fx[k][0]) + " – " + _fmt_k(k, (atual.get(k) or 0) + fx[k][1])]
@@ -410,7 +431,9 @@ def _explica_forecast(ctx, sup):
                 f'<p class="fc-exemplo"><b>Exemplo — grupo {html.escape(g)}, Água:</b> '
                 f'economias = {fmt_num(b["eco"], 0)} (média ponderada) × {fmt_num(fa["eco"], 4)} = <b>{fmt_num(x["eco"], 0)}</b>; '
                 f'volume = {fmt_num(x["eco"], 0)} × {fmt_num(b["vme"], 2)} m³/economia × {fmt_num(fa["vme"], 4)} = <b>{fmt_num(x["vol"], 0)} m³</b>; '
-                f'faturamento = {fmt_num(x["vol"], 0)} m³ × R$ {fmt_num(b["tar"], 2)}/m³ × {fmt_num(fa["tar"], 4)} = <b>{_moeda(x["valor"])}</b>.</p>')
+                f'faturamento = {fmt_num(x["vol"], 0)} m³ × R$ {fmt_num(b["tar"], 2)}/m³'
+                + (f' × {fmt_num(x.get("reajuste", 1.0), 4)} (tarifa nova)' if reaj else '')
+                + f' × {fmt_num(fa["tar"], 4)} = <b>{_moeda(x["valor"])}</b>.</p>')
         corpo1 = (
             "<p><b>1º — Base de cada grupo</b> (do próprio histórico, separada para água e esgoto): economias, volume por economia "
             "(volume ÷ economias) e tarifa (valor ÷ volume), cada um pela média ponderada dos meses — o mais antigo pesa 1 e o mais "
@@ -421,8 +444,9 @@ def _explica_forecast(ctx, sup):
             "conforme a <b>confiança</b> (parte das economias-base que já faturou): fator aplicado = 1 + confiança × (fator medido − 1).</p>"
             + tabela_f +
             "<p><b>3º — Forecast do grupo</b> = economias-base × fator de economias × volume por economia × fator de volume × tarifa × fator de tarifa.</p>"
+            + (_texto_reajuste(reaj) if reaj else "")
             + exemplo
-            + _tab(["Grupo", "Serviço", "Meses", "Economias-base", "m³/economia", "Tarifa R$/m³", "Economias prev.", "Volume prev. (m³)", "Faturamento prev."], linhas_g)
+            + _tab(["Grupo", "Serviço", "Meses", "Economias-base", "m³/economia", "Tarifa R$/m³", "Tarifa nova", "Economias prev.", "Volume prev. (m³)", "Faturamento prev."], linhas_g)
             + "<p><b>4º — Faixa provável (~80%)</b>: usa a oscilação histórica de cada grupo (desvio padrão ÷ média) aplicada à previsão. "
             "Pessimista = forecast − 1,28 × desvio combinado; otimista = forecast + 1,28 × desvio combinado.</p>"
             + _tab(["Linha", "Forecast pessimista", "Forecast", "Forecast otimista", "Fechamento provável"], linhas_fx))
@@ -478,6 +502,7 @@ def _explica_forecast(ctx, sup):
         abas["Grupos que faltam"] = pd.DataFrame(
             [{"Grupo": g, "Serviço": nomes_s[s], "Meses usados": ", ".join(i["meses"]),
               "Economias-base": i[s]["base"]["eco"], "m3 por economia": i[s]["base"]["vme"], "Tarifa R$/m3": i[s]["base"]["tar"],
+              "Reajuste tarifa nova": i[s].get("reajuste", 1.0),
               "Economias prev.": i[s]["eco"], "Volume prev.": i[s]["vol"], "Faturamento prev.": i[s]["valor"]}
              for g, i in proj["grupos"].items() for s in ("A", "E") if s in i])
         abas["Fatores de tendencia"] = pd.DataFrame(
@@ -967,8 +992,16 @@ def _aba_garantia(ctx):
                       "O que a média passa da soma dos mínimos é repartido igualmente entre as economias",
                       "Cada tipo é cobrado pelas faixas da sua categoria (limite da faixa × nº de economias): tarifa progressiva quando "
                       "o consumo do tipo passa do mínimo, normal quando não passa",
-                      "Com esgoto, o valor dobra (água + esgoto)"],
-                     ["Planilha de estrutura tarifária da pasta (tblTarifas e tblMinimo) ou, sem ela, a padrão do regras.json"]),
+                      "Com esgoto, o valor dobra (água + esgoto)",
+                      "Tarifa nova (a partir de 01/12/2026): o valor é rateado pelos dias de leitura do grupo no cronograma — consumo ÷ "
+                      "dias lidos; os dias entre a leitura anterior e a vigência vão na tarifa antiga e os dias entre a vigência e a "
+                      "leitura vão na nova, e os dois valores são somados (faixas e mínimo proporcionais aos dias). Ex.: 100 m³ em 30 "
+                      "dias, 10 antes da vigência = 3,33 m³/dia × 10 dias na antiga + × 20 dias na nova",
+                      "O mesmo rateio entra no Forecast dos grupos que ainda não faturaram (reajuste de cada grupo pelos seus dias)"],
+                     ["Planilha de estrutura tarifária da pasta (tblTarifas e tblMinimo) ou, sem ela, a padrão do regras.json",
+                      "Tarifa nova: planilha no formato Área A (Categoria, Minimo, Faixa ate, Tarifa Normal, Tarifa Progressiva) ou com "
+                      "\"nova\"/\"área\" no nome; sem ela, a do regras.json (estrutura_tarifaria_nova)",
+                      "Cronograma de leitura: <b>Grupo</b>, <b>Data da Leitura</b>, <b>Qts. Dias</b>"]),
         _bloco_texto("Resumo de Ganhos",
                      "o ganho de garantia das matrículas com motivo preenchido no mês, por motivo, por grupo e antes × pelo painel.",
                      ["Queda de consumo: garantia = Fat. ajustado (faturado real atual) − Fat. anterior (foto ao entrar na análise)",

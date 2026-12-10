@@ -162,11 +162,18 @@ def gera_aba_garantia_html(ctx):
                 r[i] = int(round(r[i]))
     dados = {"refAtual": ctx.ref_atual, "mesAtual": ctx.mes_atual, "refs": fechados, "top": TOP, "colunas": COLUNAS, "linhas": linhas}
     b64 = base64.b64encode(gzip.compress(json.dumps(dados, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))).decode("ascii")
-    tarifa = getattr(ctx, "tarifa", None) or {}
+    from .tarifa import tarifa_do_mes
+    gi = COLUNAS.index("grupo")
+    tarifa = tarifa_do_mes(ctx, ctx.ref_atual, {r[gi] for r in linhas if r[gi] is not None})
     tarifa_json = json.dumps(tarifa, ensure_ascii=False).replace("</", "<\\/")
     meses = ", ".join(nome_mes(r) for r in fechados) or "nenhum mês fechado na pasta"
     e = lambda v: html.escape(str(v))
     fonte_tarifa = e(tarifa.get("fonte", "padrão"))
+    if tarifa.get("nova"):
+        vig = tarifa["vigencia"]
+        fonte_tarifa += (f"; tarifa nova a partir de {e(vig[8:10] + '/' + vig[5:7] + '/' + vig[:4])} ({e(tarifa['nova']['fonte'])}), "
+                         "rateada pelos dias de leitura do grupo no cronograma: consumo ÷ dias lidos × dias antes da vigência na tarifa "
+                         "antiga + o resto na nova (passe o mouse no valor para ver os dias)")
     return f"""
 <div class="card gar-cabecalho">
   <div class="gar-topo">

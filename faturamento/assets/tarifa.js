@@ -49,5 +49,29 @@
     const v = ['res', 'com', 'ind', 'pub'].reduce((s, k) => s + valorCategoria(tab, r[k], q[k], tot(k)), 0);
     return v * (esgoto ? 2 : 1);
   }
-  raiz.Tarifa = { valor, minimo, norm };
+  // Tarifa nova (reajuste): tab.nova = {faixas, minimos}, tab.fracoes = {grupo: {f, leitura, dias, antes, depois}} do mês.
+  // Rateio pelos dias de leitura: consumo ÷ dias lidos × dias antes da vigência na tarifa antiga + o resto na nova, com as
+  // faixas e o mínimo proporcionais aos dias — o mesmo que valor antigo × parte antiga + valor novo × parte nova.
+  function fracao(tab, grupo) {
+    if (!tab || !tab.nova) return null;
+    const fr = tab.fracoes || {};
+    return fr[String(grupo == null ? '' : grupo).trim()] || null;
+  }
+  function valorNoPeriodo(tab, media, categoria, eco, esgoto, grupo) {
+    if (!tab || !tab.nova) return valor(tab, media, categoria, eco, esgoto);
+    const p = fracao(tab, grupo), f = p ? +p.f || 0 : 0;
+    const antigo = f < 1 ? valor(tab, media, categoria, eco, esgoto) : 0;
+    const novo = f > 0 ? valor(tab.nova, media, categoria, eco, esgoto) : 0;
+    if (antigo === null || novo === null) return null;
+    return antigo * (1 - f) + novo * f;
+  }
+  // texto do rateio para a dica (title) de um valor
+  function dicaPeriodo(tab, grupo) {
+    const p = fracao(tab, grupo);
+    if (!p) return '';
+    const dm = (iso) => (iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) : '?');
+    if (p.dias) return `Leitura ${dm(p.leitura)} com ${p.dias} dias: ${p.antes} na tarifa antiga e ${p.depois} na nova (vigência ${dm(tab.vigencia)})`;
+    return `Sem data de leitura no cronograma: ${Math.round((+p.f || 0) * 100)}% na tarifa nova`;
+  }
+  raiz.Tarifa = { valor, valorNoPeriodo, fracao, dicaPeriodo, minimo, norm };
 })(typeof window !== 'undefined' ? window : globalThis);
