@@ -105,6 +105,10 @@ def test_pipeline_dezembro_rateia_pelo_cronograma(tmp_path):
     s.continuar()
     ctx = s.ctx
     assert ctx.tarifa["vigencia"] == "2026-12-01" and ctx.tarifa.get("nova")
+    tarifas = {i["tipo"]: i for i in ctx.bases_info if "tarif" in i["tipo"].lower()}     # aba Dados: qual tarifa e a vigência
+    assert tarifas["Estrutura tarifária (antiga)"]["periodo"] == "leituras até 30/11/2026"
+    assert "padrão do painel" in tarifas["Estrutura tarifária (antiga)"]["arquivo"]
+    assert tarifas["Tarifa nova (reajuste)"]["periodo"] == "a partir de 01/12/2026"
     html = open(s.caminho_html, encoding="utf-8").read()
     t = json.loads(re.search(r'id="tarifa-dados">(.*?)</script>', html, re.S).group(1))
     fr = t["fracoes"]["01"]                                 # cronograma sintético: grupo 01 lido em 05/12 com 28 dias

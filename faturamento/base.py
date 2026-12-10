@@ -93,6 +93,25 @@ def _cruza_cronograma(base, crono):
     return base
 
 
+def _tarifas_consideradas(ctx, lida, arq_tarifa, nova, arq_nova):
+    """Linhas da aba Dados com a tarifa usada (planilha da pasta ou a padrão do painel) e a data da tarifa nova."""
+    import datetime as dt
+    t = ctx.tarifa
+    vig = t.get("vigencia")
+    data = lambda d: d.strftime("%d/%m/%Y")
+    vig_d = dt.date.fromisoformat(vig) if vig else None
+    padrao = "padrão do painel (regras.json) — nenhuma planilha de tarifa na pasta"
+    linhas = [{"tipo": "Estrutura tarifária" + (" (antiga)" if vig_d else ""),
+               "arquivo": arq_tarifa if lida else padrao, "linhas": len(t["faixas"]),
+               "periodo": f"leituras até {data(vig_d - dt.timedelta(days=1))}" if vig_d else "",
+               "extra": f"{len(t['minimos'])} mínimos por economia"}]
+    if t.get("nova"):
+        linhas.append({"tipo": "Tarifa nova (reajuste)", "arquivo": arq_nova if nova else padrao.replace("tarifa", "tarifa nova"),
+                       "linhas": len(t["nova"]["faixas"]), "periodo": f"a partir de {data(vig_d)}",
+                       "extra": f"vigência {data(vig_d)}: cada leitura é rateada pelos dias do cronograma (antes da vigência na antiga, depois na nova)"})
+    return linhas
+
+
 def monta_base(ctx):
     """Preenche ctx.classificacao, ctx.fatura_total e ctx.base_final."""
     progresso = ctx.progresso
@@ -176,10 +195,7 @@ def monta_base(ctx):
     define_tarifa(ctx, lida, arq_tarifa, nova, arq_nova)
     print(f"✅ Estrutura tarifária: {ctx.tarifa['fonte']} ({len(ctx.tarifa['faixas'])} faixas)"
           + (f"; tarifa nova a partir de {ctx.tarifa['vigencia']}: {ctx.tarifa['nova']['fonte']}" if ctx.tarifa.get("nova") else ""))
-    ctx.bases_info_extra = ([{"tipo": "Estrutura tarifária", "arquivo": arq_tarifa, "linhas": len(lida["faixas"]), "periodo": "",
-                              "extra": f"{len(lida['minimos'])} mínimos por economia"}] if lida else []) + \
-        ([{"tipo": "Tarifa nova (reajuste)", "arquivo": arq_nova, "linhas": len(nova["faixas"]), "periodo": f"a partir de {ctx.tarifa.get('vigencia', '')}",
-           "extra": "rateada pelos dias de leitura do cronograma"}] if nova else [])
+    ctx.bases_info_extra = _tarifas_consideradas(ctx, lida, arq_tarifa, nova, arq_nova)
     print(f"✅ Fatura: {len(fatura_total)} linhas")
     if len(fatura_total) and "Referencia de Leitura" in fatura_total.columns:
         sem_ref = int(fatura_total["Referencia de Leitura"].isna().sum())
