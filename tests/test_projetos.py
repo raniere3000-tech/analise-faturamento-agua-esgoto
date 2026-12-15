@@ -119,6 +119,25 @@ def test_atividades_em_csv_com_virgula_ou_tab(tmp_path):
     assert processa_frentes(str(f))[["grupo", "frente"]].values.tolist() == [["RIOWEB", "Auto Religação"]]
 
 
+def test_planilha_equipe_e_setor_e_tabela_de_frentes(tmp_path):
+    """Recurso por projeto no formato EQUIPE × SETOR: entra como tabela de frentes; o setor vira a frente/projeto."""
+    import openpyxl
+    from faturamento.leitura import _classifica_um
+    from faturamento.projetos import eh_frentes, processa_frentes
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["EQUIPE", "SETOR"])
+    ws.append(["RIOCRSIN-001", "Corte"])
+    ws.append(["RIOVCGIN", "Vem com a Gente"])
+    arq = tmp_path / "Recurso por projeto.xlsx"
+    wb.save(arq)
+    assert _classifica_um(str(arq), arq.name)["tipo"] == "frentes"
+    t = processa_frentes(str(arq))
+    assert t[["grupo", "frente"]].values.tolist() == [["RIOCRSIN-001", "Corte"], ["RIOVCGIN", "Vem com a Gente"]]
+    assert t["projeto"].tolist()[0] == "Corte e Religação"            # frente → projeto do RF (regras.json projetos_rf)
+    assert not eh_frentes(["Recurso", "Matrícula", "Data", "Equipe", "Setor"])     # export das atividades continua atividades
+
+
 def test_frentes_e_atividades_em_abas_do_mesmo_excel(tmp_path):
     from faturamento.leitura import _classifica_um
     caminho = tmp_path / "Servicos" / "Base servicos.xlsx"

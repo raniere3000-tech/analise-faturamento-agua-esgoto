@@ -4,7 +4,7 @@ a O.S. na mesma matrícula e no mesmo mês, e soma por frente/projeto contra o o
 
 Arquivos na pasta (reconhecidos pelas colunas, qualquer nome):
   - atividades executadas (export do sistema de campo): colunas Recurso, Matrícula e Data;
-  - tabela de frentes: colunas Grupo de equipes e Frente de Serviços (e, se quiserem, Projeto = nome da linha no RF).
+  - tabela de frentes: colunas Grupo de equipes e Frente de Serviços, ou EQUIPE e SETOR (e, se quiserem, Projeto = nome da linha no RF).
 Regras:
   - executor = Recurso da O.S. na mesma matrícula e no mesmo mês (referência do faturamento);
   - equipe = o grupo da tabela com que o Recurso começa (RIOCERLT 01 → RIOCERLT) ou, se não houver, o mesmo código de
@@ -31,9 +31,19 @@ def _chaves(colunas):
     return {chave_texto(c): c for c in colunas}
 
 
+_COLS_EQUIPE = ("GRUPODEEQUIPES", "GRUPODEEQUIPE", "EQUIPE", "EQUIPES")
+_COLS_FRENTE = ("FRENTEDESERVICOS", "FRENTEDESERVICO", "SETOR")
+
+
+def _col(k, nomes):
+    return next((k[n] for n in nomes if n in k), None)
+
+
 def eh_frentes(colunas):
+    """Tabela de recurso por projeto: Grupo de equipes × Frente de Serviços, ou EQUIPE × SETOR (o setor é o projeto/frente
+    da equipe). O export das atividades (Recurso, Matrícula, Data) nunca é tabela de frentes, mesmo com Equipe e Setor."""
     k = _chaves(colunas)
-    return ("GRUPODEEQUIPES" in k or "GRUPODEEQUIPE" in k) and "FRENTEDESERVICOS" in k
+    return _col(k, _COLS_EQUIPE) is not None and _col(k, _COLS_FRENTE) is not None and not eh_atividades(colunas)
 
 
 def eh_atividades(colunas):
@@ -78,8 +88,8 @@ def processa_frentes(caminho, aba=0):
     else:
         df = le_dataframe(caminho, sheet_name=aba)
     k = _chaves(df.columns)
-    grupo = k.get("GRUPODEEQUIPES") or k.get("GRUPODEEQUIPE")
-    t = pd.DataFrame({"grupo": df[grupo].astype(str).str.strip().str.upper(), "frente": df[k["FRENTEDESERVICOS"]].astype(str).str.strip()})
+    grupo, frente = _col(k, _COLS_EQUIPE), _col(k, _COLS_FRENTE)
+    t = pd.DataFrame({"grupo": df[grupo].astype(str).str.strip().str.upper(), "frente": df[frente].astype(str).str.strip()})
     rf = {chave_texto(f): p for f, p in (REGRAS.get("projetos_rf") or {}).items()}     # frente → linha do RF (regras.json)
     padrao = t["frente"].map(lambda f: rf.get(chave_texto(f), f))
     t["projeto"] = df[k["PROJETO"]].astype(str).str.strip() if "PROJETO" in k else padrao
@@ -544,7 +554,7 @@ def quadro_html(ctx, sup, ref):
         if getattr(ctx, "atividades", None) is None or not len(ctx.atividades):
             falta.append("o arquivo das atividades executadas (colunas Recurso, Matrícula e Data)")
         if getattr(ctx, "frentes", None) is None or not len(ctx.frentes):
-            falta.append("a tabela de frentes (colunas Grupo de equipes e Frente de Serviços)")
+            falta.append("a tabela de recurso por projeto (colunas Grupo de equipes e Frente de Serviços, ou EQUIPE e SETOR)")
         if not falta:
             return ""
         return (f'<div class="card proj-card"><h2>Indiretas por projeto (frente de serviço) — {nome_mes_}</h2>'
