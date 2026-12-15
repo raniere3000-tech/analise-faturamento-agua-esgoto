@@ -159,7 +159,7 @@ def prepara(ctx):
         avisos.append(f"Faturamento por projeto: {n_arq} arquivo(s) de atividades executadas foram lidos, mas nenhuma linha tem "
                       "Matrícula preenchida e Data reconhecida. Confira as colunas Matrícula e Data do export.")
     elif tem_a != tem_f:                              # só um dos dois arquivos do faturamento por projeto
-        avisos.append("Faturamento por projeto: " + ("a tabela de frentes (colunas Grupo de equipes e Frente de Serviços) não foi encontrada"
+        avisos.append("Faturamento por projeto: " + ("a tabela de recurso por projeto (colunas Grupo de equipes e Frente de Serviços, ou EQUIPE e SETOR) não foi encontrada"
                       if tem_a else "o arquivo das atividades executadas (colunas Recurso, Matrícula e Data) não foi encontrado")
                       + " na pasta nem nas subpastas: sem ela(e), a DRE e as Indiretas não abrem por projeto.")
     if r and r.get("eventos") and not r.get("achados"):
