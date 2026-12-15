@@ -354,3 +354,20 @@ def test_rf_com_rubricas_debaixo_dos_projetos(sessao, tmp_path):
         assert rel["Corte e Religação"] == pytest.approx(200.0)
     finally:
         del ctx.orcado["RF10T26"]
+
+
+def test_sub_linhas_com_o_nome_do_projeto_no_rf():
+    """As sub-linhas mostram o nome do projeto como está no RF (com o código), em todos os projetos; a Base não muda."""
+    import types
+
+    import pandas as pd
+    from faturamento.projetos import SEM_PROJETO, rotulo_projeto
+    d = pd.DataFrame({"Rubrica": ["[ FISC ] FISCALIZAÇÃO DE CORTADOS | CORTE", "[ FAT ] FISCALIZAÇÃO DE ATIVOS",
+                                  "[ VCG ] VEM COM A GENTE", "Fat. Bruto de água - Direto"],
+                      "Abertura": [None, None, None, None]})
+    ctx = types.SimpleNamespace(orcado={"RF": {"dados": d}})
+    assert rotulo_projeto(ctx, "Fiscalização de Ativos") == "[ FAT ] FISCALIZAÇÃO DE ATIVOS"
+    assert rotulo_projeto(ctx, "[ FISC ] FISCALIZAÇÃO DE CORTADOS") == "[ FISC ] FISCALIZAÇÃO DE CORTADOS"
+    assert rotulo_projeto(ctx, "Vem com a Gente") == "[ VCG ] VEM COM A GENTE"
+    assert rotulo_projeto(ctx, "Projeto fora do RF") == "Projeto fora do RF"
+    assert rotulo_projeto(ctx, SEM_PROJETO) == SEM_PROJETO
