@@ -532,7 +532,7 @@ def tabela_dre(ctx, sup, ref):
     orc = _orcados_do_mes(ctx, sup, ref, fontes)
     ncol = 2 + len(fontes) * 3 + len(combos) * 2
     linhas = []
-    from .projetos import linhas_dre
+    from .projetos import linhas_dre, rotulo_projeto
     for chave, rotulo, formato, negrito in LINHAS:
         if chave is None:
             linhas.append(f'<tr class="dre-vazia"><td colspan="{ncol}"></td></tr>')
@@ -545,7 +545,7 @@ def tabela_dre(ctx, sup, ref):
                          .replace('<td class="dre-rotulo">', '<td class="dre-rotulo"><span class="acord-seta">▸</span> ', 1))
             linhas.append(linha)
             for proj, orc_p, real_p in subs:
-                h = (_linha_dre(proj, "moeda", False, orc_p, real_p, False, fontes, combos, "dre-projeto")
+                h = (_linha_dre(rotulo_projeto(ctx, proj), "moeda", False, orc_p, real_p, False, fontes, combos, "dre-projeto")
                      .replace('<tr class="dre-projeto">', f'<tr class="dre-projeto" data-de="{chave}" hidden>', 1))
                 for f, origem in getattr(orc_p, "origem", {}).items():   # orçado do projeto vindo de outro RF: avisa na célula
                     cel = f'<td class="num" data-src="{html.escape(f, quote=True)}" data-tipo="orc">'

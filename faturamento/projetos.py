@@ -501,6 +501,30 @@ def nomes_projetos(ctx):
     return r
 
 
+def rotulo_projeto(ctx, projeto):
+    """Nome do projeto para mostrar nas sub-linhas: o do RF, como está na planilha ("[ FISC ] FISCALIZAÇÃO DE CORTADOS"),
+    para todos os projetos ficarem no mesmo padrão; sem o projeto no RF, o nome que já tem. A Base fica como está."""
+    if projeto == SEM_PROJETO:
+        return projeto
+    cache = ctx.__dict__.get("_rotulos_rf")
+    if cache is None:
+        cache = {}
+        for info in (getattr(ctx, "orcado", None) or {}).values():
+            d = info["dados"]
+            rubs = d["Rubrica"].astype(str)
+            proj = rubs[rubs.str.contains("|", regex=False)].str.split("|", n=1).str[0].str.strip().unique().tolist()
+            proj += rubs[rubs.str.match(_RE_CODIGO.pattern) & ~rubs.str.contains("|", regex=False)].str.strip().unique().tolist()
+            if "Abertura" in d.columns:
+                proj += d.loc[d["Abertura"].notna(), "Rubrica"].astype(str).str.strip().unique().tolist()
+            for nome in proj:
+                if nome:
+                    k = chave_projeto(nome)
+                    if k not in cache or (_RE_CODIGO.match(nome) and not _RE_CODIGO.match(cache[k])):   # prefere o nome com o código
+                        cache[k] = nome
+        ctx._rotulos_rf = cache
+    return cache.get(chave_projeto(projeto), projeto)
+
+
 def _avulso_mes(ctx, sup, ref):
     from .dre import _filtra
     av = _filtra(ctx.avulso, sup)
@@ -586,7 +610,7 @@ def quadro_html(ctx, sup, ref):
         tem_eq = equipes is not None and not sem and len(equipes) > 0
         foco = ' tabindex="0"' if tem_eq else ""
         linhas.append(f'<tr class="{"proj-sem" if sem else "dre-forte proj-linha"}" data-proj="{i}"{foco}>'
-                      f'<td class="dre-rotulo">{"▸ " if tem_eq else ""}{html.escape(p)}</td><td class="num">{fmt_num(n)}</td><td class="num">{R(v)}</td>'
+                      f'<td class="dre-rotulo">{"▸ " if tem_eq else ""}{html.escape(rotulo_projeto(ctx, p))}</td><td class="num">{fmt_num(n)}</td><td class="num">{R(v)}</td>'
                       f'<td class="num">{R(o)}</td><td class="num {"" if dif is None else "proj-ok" if dif >= 0 else "proj-baixo"}">'
                       f'{"–" if dif is None else ("+" if dif > 0 else "") + R(dif)}</td><td class="num"><span class="proj-pct {cor(at)}">{pct(at)}</span></td>'
                       f'<td class="num">{"R$ " + fmt_num(v / n, 2) if n else "–"}</td><td class="num">{pct(v / total_v if total_v else None)}</td></tr>')
