@@ -54,3 +54,15 @@ def test_demanda_cliente_e_a_linha_ri_outros():
     assert ("ri_OUTROS", "Demanda Cliente", "moeda", False) in LINHAS
     assert linha_do_orcado(chave_texto("RI Outros - Água")) == "ri_OUTROS"
     assert linha_do_orcado(chave_texto("Demanda Cliente")) == "ri_OUTROS"
+
+
+def test_rubricas_de_fiscalizacao_pelo_trecho_do_nome():
+    """Cobrança retroativa, intervenção em rede/esgoto, violação do corte, violação/retirada/substituição de HD, by-pass,
+    violação do lacre, acréscimos e infração/intimação entram em RI Fiscalização (SANÇÃO) mesmo fora da lista exata."""
+    from faturamento.config import classe_da_rubrica
+    for r in ("COBRANCA RETROATIVA DE AGUA", "Intervenção em rede de esgoto", "VIOLAÇÃO DO CORTE - 1\" CIP", "Substituição de HD 3/4\"",
+              "Retirada de HD", "By-pass no ramal 1 1/2\"", "Violação do lacre", "Acréscimos", "Infração / intimação"):
+        assert classe_da_rubrica(r) == "SANÇÃO", r
+    assert classe_da_rubrica("RELIGACAO A PEDIDO") == "RELIGAÇÃO"            # lista exata continua valendo
+    assert classe_da_rubrica("LIG. AS REDES PUB. DE AGUA E INTERV. 1/2\" RES") == "LNA"
+    assert classe_da_rubrica("TAXA QUALQUER") is None                         # sem trecho: Demanda Cliente
