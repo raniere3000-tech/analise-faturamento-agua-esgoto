@@ -142,6 +142,27 @@
     "COBRANÇA DE PARCELAS": "EXCLUIR",
     "CRÉDITO DE ARRECADAÇÃO": "EXCLUIR"
   },
+  "_comentario_rubricas_indiretas_por_trecho": "Rubrica do serviço avulso que não está em rubricas_indiretas: entra na classe cujo trecho aparece no nome (sem acento, espaço e pontuação). Ex.: COBRANCARETROATIVA pega 'Cobrança retroativa de água e esgoto - irreg.'.",
+  "rubricas_indiretas_por_trecho": {
+    "SANÇÃO": [
+      "COBRANCARETROATIVA",
+      "INTERVENCAO",
+      "INTERVNAREDE",
+      "INTERVNOESGOTO",
+      "VIOLACAO",
+      "RETIRADADEHD",
+      "RETIRADADOHD",
+      "RETIRADADEHIDROMETRO",
+      "SUBSTITUICAODEHD",
+      "SUBSTITUICAODOHD",
+      "SUBSTITUICAODEHIDROMETRO",
+      "BYPASS",
+      "LACRE",
+      "ACRESCIMO",
+      "INFRACAO",
+      "INTIMACAO"
+    ]
+  },
   "linhas_indiretas_dre": {
     "CORTE": "RI Cortes/Recorte",
     "RELIGAÇÃO": "RI Religações",

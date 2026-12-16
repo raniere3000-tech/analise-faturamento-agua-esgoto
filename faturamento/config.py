@@ -71,6 +71,17 @@ def chave_texto(s):
 
 
 CLASSE_INDIRETA_POR_RUBRICA = {chave_texto(r): cl for r, cl in REGRAS["rubricas_indiretas"].items()}
+TRECHOS_CLASSE_INDIRETA = [(chave_texto(t), cl) for cl, ts in (REGRAS.get("rubricas_indiretas_por_trecho") or {}).items() for t in ts]
+
+
+def classe_da_rubrica(rubrica):
+    """Classe da indireta: a da lista de rubricas (nome exato); senão, a do primeiro trecho de rubricas_indiretas_por_trecho
+    contido no nome ("VIOLACAO DO CORTE 1\" CIP" → SANÇÃO); senão None (vai para Demanda Cliente)."""
+    k = chave_texto(rubrica)
+    cl = CLASSE_INDIRETA_POR_RUBRICA.get(k)
+    if cl is None:
+        cl = next((c for t, c in TRECHOS_CLASSE_INDIRETA if t in k), None)
+    return cl
 LINHAS_INDIRETAS_DRE = REGRAS["linhas_indiretas_dre"]
 CHAVES_CANCELAMENTO = [chave_texto(r) for r in REGRAS["rubricas_cancelamento"]]
 SUP_POR_CIDADE = {chave_texto(cidade): sup for sup, cidades in REGRAS["superintendencias"].items() for cidade in cidades}

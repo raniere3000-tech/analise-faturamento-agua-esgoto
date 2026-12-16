@@ -14,7 +14,7 @@ from . import cache_arquivos
 from .config import (COLUNAS_CONSUMO, COLUNAS_CRONOGRAMA, COLUNAS_ECONOMIA_TODAS, COLUNAS_FATURA,
                      NOMES_LIGACAO, NOMES_SAIDA_LEGADOS, NOME_RELATORIO_HTML,
                      NOME_TOP100_XLSX, RUBRICAS_VALIDAS, CHAVES_CANCELAMENTO,
-                     CLASSE_INDIRETA_POR_RUBRICA, chave_texto)
+                     CLASSE_INDIRETA_POR_RUBRICA, chave_texto, classe_da_rubrica)
 
 # Erros esperados ao abrir/ler planilhas e CSVs (arquivo corrompido, formato inesperado, falta de leitor)
 ERROS_LEITURA = (OSError, ValueError, ImportError, KeyError, zipfile.BadZipFile)
@@ -439,7 +439,7 @@ def processa_avulso(caminho):
     df = df[df["Rubrica"].notna()].copy()
     df["Valor Parcela"] = _valor_br(df["Valor Parcela"].astype(str).str.strip())
     df["Referencia"] = mapeia_unicos(df["Referencia de Leitura"], referencia_mes)
-    df["Classe"] = mapeia_unicos(df["Rubrica"], lambda r: CLASSE_INDIRETA_POR_RUBRICA.get(chave_texto(r)))
+    df["Classe"] = mapeia_unicos(df["Rubrica"], classe_da_rubrica)
     return df
 
 
