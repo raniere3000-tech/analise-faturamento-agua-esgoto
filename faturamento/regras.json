@@ -142,8 +142,15 @@
     "COBRANÇA DE PARCELAS": "EXCLUIR",
     "CRÉDITO DE ARRECADAÇÃO": "EXCLUIR"
   },
-  "_comentario_rubricas_indiretas_por_trecho": "Rubrica do serviço avulso que não está em rubricas_indiretas: entra na classe cujo trecho aparece no nome (sem acento, espaço e pontuação). Ex.: COBRANCARETROATIVA pega 'Cobrança retroativa de água e esgoto - irreg.'.",
+  "_comentario_rubricas_indiretas_por_trecho": "Rubrica do serviço avulso que não está em rubricas_indiretas: entra na classe do primeiro trecho que aparece no nome (sem acento, espaço e pontuação), na ordem desta lista. Substituição/troca de HD fica fora da fiscalização: vai para Demanda Cliente (OUTROS), como o projeto [ HIDR ] Substituição de HD do RF. Ex.: COBRANCARETROATIVA pega 'Cobrança retroativa de água e esgoto - irreg.'.",
   "rubricas_indiretas_por_trecho": {
+    "OUTROS": [
+      "SUBSTITUICAODEHD",
+      "SUBSTITUICAODOHD",
+      "SUBSTITUICAODEHIDROMETRO",
+      "TROCADEHD",
+      "TROCADEHIDROMETRO"
+    ],
     "SANÇÃO": [
       "COBRANCARETROATIVA",
       "INTERVENCAO",
@@ -153,9 +160,6 @@
       "RETIRADADEHD",
       "RETIRADADOHD",
       "RETIRADADEHIDROMETRO",
-      "SUBSTITUICAODEHD",
-      "SUBSTITUICAODOHD",
-      "SUBSTITUICAODEHIDROMETRO",
       "BYPASS",
       "LACRE",
       "ACRESCIMO",
