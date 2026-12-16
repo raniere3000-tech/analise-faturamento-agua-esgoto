@@ -31,16 +31,25 @@ def _chaves(colunas):
     return {chave_texto(c): c for c in colunas}
 
 
-_COLS_EQUIPE = ("GRUPODEEQUIPES", "GRUPODEEQUIPE", "EQUIPE", "EQUIPES")
+_COLS_EQUIPE = ("GRUPODEEQUIPES", "GRUPODEEQUIPE", "EQUIPE", "EQUIPES", "PREFIXODAEQUIPE*")
 _COLS_FRENTE = ("FRENTEDESERVICOS", "FRENTEDESERVICO", "SETOR")
 
 
 def _col(k, nomes):
-    return next((k[n] for n in nomes if n in k), None)
+    """Coluna pelo nome (sem acento/espaço); "X*" aceita o que começa com X ("Prefixo da equipe (Nomenclatura)")."""
+    for n in nomes:
+        if n.endswith("*"):
+            achou = next((c for kk, c in k.items() if kk.startswith(n[:-1])), None)
+            if achou is not None:
+                return achou
+        elif n in k:
+            return k[n]
+    return None
 
 
 def eh_frentes(colunas):
-    """Tabela de recurso por projeto: Grupo de equipes × Frente de Serviços, ou EQUIPE × SETOR (o setor é o projeto/frente
+    """Tabela de recurso por projeto: Grupo de equipes × Frente de Serviços, EQUIPE × SETOR, ou Prefixo da equipe × Frente de
+    serviço (planilha "Equipes por frente", com a Região ao lado) — o setor/frente é o projeto
     da equipe). O export das atividades (Recurso, Matrícula, Data) nunca é tabela de frentes, mesmo com Equipe e Setor."""
     k = _chaves(colunas)
     return _col(k, _COLS_EQUIPE) is not None and _col(k, _COLS_FRENTE) is not None and not eh_atividades(colunas)
@@ -578,7 +587,7 @@ def quadro_html(ctx, sup, ref):
         if getattr(ctx, "atividades", None) is None or not len(ctx.atividades):
             falta.append("o arquivo das atividades executadas (colunas Recurso, Matrícula e Data)")
         if getattr(ctx, "frentes", None) is None or not len(ctx.frentes):
-            falta.append("a tabela de recurso por projeto (colunas Grupo de equipes e Frente de Serviços, ou EQUIPE e SETOR)")
+            falta.append("a tabela de recurso por projeto (colunas Grupo de equipes e Frente de Serviços, EQUIPE e SETOR, ou Prefixo da equipe e Frente de serviço)")
         if not falta:
             return ""
         return (f'<div class="card proj-card"><h2>Indiretas por projeto (frente de serviço) — {nome_mes_}</h2>'

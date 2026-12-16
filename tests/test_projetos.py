@@ -371,3 +371,31 @@ def test_sub_linhas_com_o_nome_do_projeto_no_rf():
     assert rotulo_projeto(ctx, "Vem com a Gente") == "[ VCG ] VEM COM A GENTE"
     assert rotulo_projeto(ctx, "Projeto fora do RF") == "Projeto fora do RF"
     assert rotulo_projeto(ctx, SEM_PROJETO) == SEM_PROJETO
+
+
+def test_planilha_equipes_por_frente_com_prefixo_da_equipe(tmp_path):
+    """Planilha "Equipes por frente" (Região, Frente de serviço, Prefixo da equipe (Nomenclatura)) e a aba Resumo ao lado:
+    entra como tabela de frentes e as frentes viram os projetos do RF."""
+    import openpyxl
+    from faturamento.leitura import _classifica_um
+    from faturamento.projetos import _grupo_do_recurso, processa_frentes
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Equipes por frente"
+    ws.append(["Região", "Frente de serviço", "Prefixo da equipe (Nomenclatura)"])
+    for linha in (["Interior (Lagos)", "Corte - Religa", "RIOCRSIN"], ["Interior (Lagos)", "Fiscalização", "RIOFSCIN"],
+                  ["Interior (Lagos)", "Recuperação de Cortados", "RIORCSIN"], ["Leste", "VCG Leste", "RIOVCGEXTLT"],
+                  ["Leste", "Corte e Religa", "RIOCRSLT"], ["Leste", "Cobrança", "RIOCOBLT"]):
+        ws.append(linha)
+    r = wb.create_sheet("Resumo")
+    r.append(["Região", "Frente de serviço", "Qtde de prefixos", "Prefixos"])
+    r.append(["Leste", "Corte e Religa", 1, "RIOCRSLT"])
+    arq = tmp_path / "Equipes_por_frente_Interior_e_Leste.xlsx"
+    wb.save(arq)
+    c = _classifica_um(str(arq), arq.name)
+    assert c == {"tipo": "frentes", "aba": "Equipes por frente"}
+    t = processa_frentes(str(arq), c["aba"]).set_index("grupo")["projeto"].to_dict()
+    assert t == {"RIOCRSIN": "Corte e Religação", "RIOFSCIN": "Fiscalização de Ativos", "RIORCSIN": "Fiscalização de Cortados",
+                 "RIOVCGEXTLT": "Vem com a Gente", "RIOCRSLT": "Corte e Religação", "RIOCOBLT": "Cobrança"}
+    g = _grupo_do_recurso(["RIOCRSIN-001", "RIOVCGEXTLT 03"], list(t))
+    assert g == {"RIOCRSIN-001": "RIOCRSIN", "RIOVCGEXTLT 03": "RIOVCGEXTLT"}
