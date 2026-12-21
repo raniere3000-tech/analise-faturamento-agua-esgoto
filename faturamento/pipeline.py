@@ -17,7 +17,7 @@ from .base import monta_base
 from .comparativo import calcula_comparativos, define_referencias
 from .dados import gera_aba_dados_html
 from .previsao import gera_aba_forecast_html
-from .dre import gera_aba_dre_html, gera_aba_indiretas_html, gera_filtros_dre_html, gera_info_filtros_json
+from .dre import gera_aba_dre_historico_html, gera_aba_dre_html, gera_aba_indiretas_html, gera_filtros_dre_html, gera_info_filtros_json
 from .config import NOME_RELATORIO_HTML, NOME_TOP100_XLSX, TEXTO_JUSTIFICATIVA_PADRAO
 from .contexto import Contexto
 from .orcado_ciclo import gera_tabelas_orcado_ciclo_html
@@ -256,6 +256,7 @@ class Sessao:
             tabela_aumento_agua_html=tabela_aumento_agua_html,
             tabela_aumento_esgoto_html=tabela_aumento_esgoto_html,
             aba_dre_html=aba_dre_html,
+            aba_dre_historico_html=gera_aba_dre_historico_html(ctx),
             aba_indiretas_html=aba_indiretas_html,
             aba_dados_html=aba_dados_html,
             aba_forecast_html=aba_forecast_html,
