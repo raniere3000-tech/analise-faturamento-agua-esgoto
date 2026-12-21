@@ -734,3 +734,74 @@ def gera_info_filtros_json(ctx):
             "grupoSup": grupos_da_sup(ctx, sorted({str(g).strip() for g in ctx.fatura_total["Grupo"].dropna()} - {"nan", "None", ""}))
             if getattr(ctx, "fatura_total", None) is not None else {}}
     return '<script type="application/json" id="info-filtros">' + json.dumps(info).replace("<", "\\u003c") + "</script>"
+
+
+# ---------- DRE histórico ----------
+SEM_CIDADE = "SEM CIDADE"
+_BASICAS_HIST = ["dA", "dE", "ecoA", "ecoE", "volA", "volE"] + ["ri_" + cl for cl in CLASSES_ORDEM] + ["canc"]
+
+
+def _cidade(df):
+    return df["__cidade"].fillna(SEM_CIDADE).astype(str).str.strip().replace("", SEM_CIDADE) if "__cidade" in df.columns \
+        else pd.Series(SEM_CIDADE, index=df.index)
+
+
+def dados_historico(ctx):
+    """Realizado da DRE por cidade × mês (só as linhas básicas; as derivadas o navegador calcula sobre a soma escolhida).
+    {"meses": [MM/AAAA], "rotulos": [...], "cidades": [{"cidade", "sup", "v": {chave: [valor por mês]}}]}."""
+    prepara(ctx)
+    meses = lista_meses(ctx)
+    pos = {m: i for i, m in enumerate(meses)}
+    acc = {}                                            # (sup, cidade) -> {chave: [..]}
+
+    def soma(sup, cid, chave, ref, valor):
+        if ref not in pos or not valor:
+            return
+        v = acc.setdefault((sup, cid), {k: [0.0] * len(meses) for k in _BASICAS_HIST})
+        v[chave][pos[ref]] += float(valor)
+
+    base = ctx.base_final
+    if base is not None and len(base):
+        serv = base["__serv"] if "__serv" in base.columns else pd.Series("", index=base.index)
+        consumo = base["Consumo Faturado"]
+        t = pd.DataFrame({"ref": base["Referencia de Leitura"].values, "sup": base["__sup"].values, "cid": _cidade(base).values,
+                          "s": serv.values, "d": base["Valor (R$)"].values,
+                          "eco": base["Economias_Totais"].where(consumo > 0, 0).values, "vol": consumo.where(consumo > 0, 0).values})
+        t = t[t["s"].isin(["A", "E"])]
+        for (ref, sup, cid, s), g in t.groupby(["ref", "sup", "cid", "s"])[["d", "eco", "vol"]].sum().iterrows():
+            soma(sup, cid, "d" + s, ref, g["d"]); soma(sup, cid, "eco" + s, ref, g["eco"]); soma(sup, cid, "vol" + s, ref, g["vol"])
+    avu = ctx.avulso
+    if avu is not None and len(avu) and "Classe" in avu.columns:
+        a = avu[avu["Classe"].isin(CLASSES_ORDEM)]
+        t = pd.DataFrame({"ref": a["Referencia"].values, "sup": a["__sup"].values, "cid": _cidade(a).values,
+                          "cl": a["Classe"].values, "v": a["Valor Parcela"].values})
+        for (ref, sup, cid, cl), v in t.groupby(["ref", "sup", "cid", "cl"])["v"].sum().items():
+            soma(sup, cid, "ri_" + cl, ref, v)
+    canc = ctx.cancelamento
+    if canc is not None and len(canc):
+        t = pd.DataFrame({"ref": canc["Referencia de Leitura"].values, "sup": canc["__sup"].values, "cid": _cidade(canc).values,
+                          "v": canc["Valor Parcela"].values})
+        for (ref, sup, cid), v in t.groupby(["ref", "sup", "cid"])["v"].sum().items():
+            soma(sup, cid, "canc", ref, v)
+    cidades = [{"cidade": cid, "sup": sup, "v": {k: [round(x, 2) for x in v[k]] for k in _BASICAS_HIST}}
+               for (sup, cid), v in sorted(acc.items(), key=lambda kv: (kv[0][1] == SEM_CIDADE, kv[0][1], kv[0][0]))]
+    return {"meses": meses, "rotulos": [nome_mes(m) for m in meses], "cidades": cidades,
+            "nomes": {cl: NOME_CLASSE[cl] for cl in CLASSES_ORDEM}}
+
+
+def gera_aba_dre_historico_html(ctx):
+    dados = json.dumps(dados_historico(ctx), ensure_ascii=False).replace("</", "<\\/")
+    return ('<div class="card" id="dreHist"><h2>DRE histórico por município</h2>'
+            '<p class="nota-secao">Realizado por cidade, mês a mês ou por ano, com o mesmo cálculo da aba DRE (fatura, serviço avulso e '
+            'cancelamento). Economias nos totais e anos aparecem como média mensal; volume médio, tarifa e ticket são calculados sobre as somas. '
+            'A superintendência do cabeçalho escolhe as cidades.</p>'
+            '<div class="dh-barra">'
+            '<div class="dh-cidades"><button type="button" class="btn-just" id="dhBtnCid" aria-expanded="false">Cidades</button>'
+            '<div class="dh-lista" id="dhListaCid" hidden></div></div>'
+            '<label>Modo <select id="dhModo"><option value="mensal">Mensal</option><option value="anual">Anual</option></select></label>'
+            '<label>De <select id="dhDe"></select></label><label>até <select id="dhAte"></select></label>'
+            '<button type="button" class="btn-just" id="dhAbrir">Expandir tudo</button>'
+            '<button type="button" class="btn-just" id="dhFechar">Recolher tudo</button>'
+            '<button type="button" class="btn-just" id="dhCsv">Baixar Excel</button></div>'
+            '<div class="tabela-wrap dh-wrap"><table class="tabela-dre tabela-dh" id="dhTabela"></table></div>'
+            f'<script type="application/json" id="dhDados">{dados}</script></div>')

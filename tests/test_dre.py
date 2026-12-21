@@ -738,3 +738,19 @@ def test_andamento_considera_o_forecast_ajustado_a_mao():
     assert "mas há classes abaixo do orçado" not in js                   # subtotal que bate pelo forecast: verde, sem o aviso
     assert '<th class="ritmo-fc">Forecast</th>' in js                    # chave desligada: colunas Forecast e Real. + Forecast
     assert "document.addEventListener('forecast-recalculado', () => document.querySelectorAll('.ritmo-card[data-ritmo]')" in js
+
+
+def test_dre_historico_soma_o_realizado_de_cada_mes(sessao):
+    """Aba DRE histórico: a soma das cidades em cada mês é o realizado da DRE daquele mês."""
+    h = dre.dados_historico(sessao.ctx)
+    assert h["meses"] == dre.lista_meses(sessao.ctx) and h["cidades"]
+    for i, ref in enumerate(h["meses"]):
+        r = dre.realizado(sessao.ctx, dre.TODAS, ref)
+        soma = lambda k: sum(c["v"][k][i] for c in h["cidades"])
+        assert soma("dA") == pytest.approx(r["dA"], abs=0.05) and soma("volE") == pytest.approx(r["volE"], abs=0.05)
+        assert soma("ri_LNE") == pytest.approx(r["iE"], abs=0.05) and soma("canc") == pytest.approx(r["canc"], abs=0.05)
+    leste = [c for c in h["cidades"] if c["sup"] == "LESTE"]
+    i = h["meses"].index(sessao.ctx.ref_atual)
+    assert sum(c["v"]["dA"][i] for c in leste) == pytest.approx(dre.realizado(sessao.ctx, "LESTE")["dA"], abs=0.05)
+    html_aba = open(sessao.caminho_html, encoding="utf-8").read()
+    assert 'id="view-drehist"' in html_aba and 'id="dhDados"' in html_aba

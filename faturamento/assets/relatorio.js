@@ -1,6 +1,6 @@
 const CHAVE_JUSTIFICATIVA = '__CHAVE_JUSTIFICATIVA__';
 
-const VIEWS = ['resumo', 'tabelas', 'analise', 'indiretas', 'forecast', 'dre', 'fechamento', 'garantia', 'plano', 'onepage', 'dados'];
+const VIEWS = ['resumo', 'tabelas', 'analise', 'indiretas', 'forecast', 'dre', 'drehist', 'fechamento', 'garantia', 'plano', 'onepage', 'dados'];
 function mostrarView(view) {
     VIEWS.forEach(v => {
         document.getElementById('view-' + v).classList.toggle('ativo', v === view);
@@ -10,6 +10,7 @@ function mostrarView(view) {
     const seletor = document.getElementById('seletorSup');
     if (seletor) seletor.hidden = !(view === 'dre' || view === 'indiretas' || view === 'forecast');
     if (view === 'onepage' && typeof opDesenhar === 'function') opDesenhar();
+    if (view === 'drehist') dhDesenhar();
 }
 
 // Filtros da DRE/Indiretas: superintendência, mês e referência (RF / SUP / ambos)
@@ -43,6 +44,7 @@ function definirFiltros(parcial) {
     if (typeof varCatDesenhar === 'function') varCatDesenhar();
     if (typeof conCatDesenhar === 'function') conCatDesenhar();
     if (typeof opDesenhar === 'function') opDesenhar();
+    if (DH.dados) dhDesenhar();
 }
 
 // Superintendência nas abas por grupo (Resumo e Diretas): marca só os grupos da SUP escolhida (pela Localidade do cronograma)
@@ -5444,3 +5446,158 @@ document.addEventListener('keydown', (e) => {
     const a = e.target.closest('tr.dre-acord'); if (a) { e.preventDefault(); dreAcord(a); return; }
     const tr = e.target.closest('.proj-tabela tr.proj-linha[tabindex]'); if (tr) { e.preventDefault(); projAlterna(tr); }
 });
+
+// ===== DRE histórico (aba "DRE histórico"): realizado por cidade × mês, somado nas cidades marcadas =====
+// [chave, rótulo, formato, pai]: o pai abre/fecha as linhas de baixo. Formatos: moeda | num | dec
+const DH_LINHAS = [
+    ['bruto', '(+) Faturamento Bruto', 'moeda', null],
+    ['dTot', 'Faturamento Direto', 'moeda', 'bruto'],
+    ['dA', 'Faturamento Direto de Água', 'moeda', 'dTot'],
+    ['dE', 'Faturamento Direto de Esgoto', 'moeda', 'dTot'],
+    ['iA', 'Faturamento Indireto de Água', 'moeda', 'bruto'],
+    ['ri_CORTE', 'RI Cortes/Recorte', 'moeda', 'iA'],
+    ['ri_RELIGAÇÃO', 'RI Religações', 'moeda', 'iA'],
+    ['ri_LNA', 'RI Ligações - Água', 'moeda', 'iA'],
+    ['ri_SANÇÃO', 'RI Fiscalização', 'moeda', 'iA'],
+    ['ri_OUTROS', 'Demanda Cliente', 'moeda', 'iA'],
+    ['iE', 'Faturamento Indireto de Esgoto', 'moeda', 'bruto'],
+    ['canc', '(−) Cancelamentos', 'moeda', null],
+    ['liq', '(=) Faturamento Líquido', 'moeda', null],
+    ['indA', 'Indicadores de Água', 'titulo', null],
+    ['ecoA', 'Economias Faturadas de Água', 'num', 'indA'],
+    ['volA', 'Volume Faturado de Água (m³)', 'num', 'indA'],
+    ['vmA', 'Volume Médio de Água (m³/economia)', 'dec', 'indA'],
+    ['tarA', 'Tarifa Média de Água (R$/m³)', 'dec', 'indA'],
+    ['tickA', 'Ticket Médio de Água (R$/economia)', 'dec', 'indA'],
+    ['indE', 'Indicadores de Esgoto', 'titulo', null],
+    ['ecoE', 'Economias Faturadas de Esgoto', 'num', 'indE'],
+    ['volE', 'Volume Faturado de Esgoto (m³)', 'num', 'indE'],
+    ['vmE', 'Volume Médio de Esgoto (m³/economia)', 'dec', 'indE'],
+    ['tarE', 'Tarifa Média de Esgoto (R$/m³)', 'dec', 'indE'],
+    ['tickE', 'Ticket Médio de Esgoto (R$/economia)', 'dec', 'indE'],
+];
+const DH = { dados: null, sup: null, cidades: null, abertos: new Set(['bruto', 'dTot', 'iA', 'indA', 'indE']) };
+const DH_MES = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
+const dhRotuloMes = (ref) => DH_MES[+ref.slice(0, 2) - 1] + '/' + ref.slice(3);
+
+function dhIniciar() {
+    if (DH.dados) return true;
+    const el = document.getElementById('dhDados');
+    if (!el) return false;
+    try { DH.dados = JSON.parse(el.textContent); } catch (e) { return false; }
+    const m = DH.dados.meses, opc = (sel, i) => { sel.innerHTML = m.map((r, k) => `<option value="${k}">${dhRotuloMes(r)}</option>`).join(''); sel.value = String(i); };
+    opc(document.getElementById('dhDe'), Math.max(0, m.length - 12));
+    opc(document.getElementById('dhAte'), m.length - 1);
+    ['dhDe', 'dhAte', 'dhModo'].forEach((id) => document.getElementById(id).addEventListener('change', dhDesenhar));
+    const btn = document.getElementById('dhBtnCid'), lista = document.getElementById('dhListaCid');
+    btn.addEventListener('click', () => { lista.hidden = !lista.hidden; btn.setAttribute('aria-expanded', String(!lista.hidden)); });
+    document.addEventListener('click', (e) => { if (!lista.hidden && !e.target.closest('.dh-cidades')) { lista.hidden = true; btn.setAttribute('aria-expanded', 'false'); } });
+    lista.addEventListener('change', (e) => {
+        const caixas = Array.from(lista.querySelectorAll('.dh-cid'));
+        if (e.target.id === 'dhTodas') caixas.forEach((c) => { c.checked = e.target.checked; });
+        DH.cidades = new Set(caixas.filter((c) => c.checked).map((c) => c.value));
+        dhDesenhar();
+    });
+    document.getElementById('dhAbrir').addEventListener('click', () => { DH_LINHAS.forEach(([k]) => DH.abertos.add(k)); dhDesenhar(); });
+    document.getElementById('dhFechar').addEventListener('click', () => { DH.abertos.clear(); dhDesenhar(); });
+    document.getElementById('dhCsv').addEventListener('click', dhBaixar);
+    document.getElementById('dhTabela').addEventListener('click', (e) => {
+        const tr = e.target.closest('tr[data-grupo]'); if (!tr) return;
+        const k = tr.dataset.grupo; DH.abertos.has(k) ? DH.abertos.delete(k) : DH.abertos.add(k); dhDesenhar();
+    });
+    document.getElementById('dhTabela').addEventListener('keydown', (e) => {
+        if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('tr[data-grupo]')) { e.preventDefault(); e.target.closest('tr[data-grupo]').click(); }
+    });
+    return true;
+}
+
+// Cidades da superintendência do cabeçalho; ao trocar a SUP, todas voltam a ficar marcadas
+function dhListaCidades() {
+    const sup = (typeof ESTADO !== 'undefined' && ESTADO.sup) || 'TODAS';
+    const nomes = Array.from(new Set(DH.dados.cidades.filter((c) => sup === 'TODAS' || c.sup === sup).map((c) => c.cidade)));
+    if (DH.sup !== sup || !DH.cidades) {
+        DH.sup = sup; DH.cidades = new Set(nomes);
+        const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+        document.getElementById('dhListaCid').innerHTML = `<label><input type="checkbox" id="dhTodas" checked> <b>Todas</b></label>`
+            + nomes.map((n) => `<label><input type="checkbox" class="dh-cid" value="${esc(n)}" checked> ${esc(n)}</label>`).join('');
+    }
+    document.getElementById('dhBtnCid').textContent = `Cidades (${DH.cidades.size}/${nomes.length}) ▾`;
+    const todas = document.getElementById('dhTodas'); if (todas) todas.checked = DH.cidades.size === nomes.length;
+    return sup;
+}
+
+// Soma das cidades marcadas nos meses `idx` e as linhas derivadas (economias = média mensal; médias sobre as somas)
+function dhAgrega(sup, idx) {
+    const s = {};
+    DH.dados.cidades.forEach((c) => {
+        if ((sup !== 'TODAS' && c.sup !== sup) || !DH.cidades.has(c.cidade)) return;
+        Object.keys(c.v).forEach((k) => { s[k] = (s[k] || 0) + idx.reduce((t, i) => t + (c.v[k][i] || 0), 0); });
+    });
+    const v = (k) => s[k] || 0, div = (a, b) => (b ? a / b : null), n = idx.length || 1;
+    const r = { dA: v('dA'), dE: v('dE'), canc: v('canc'), volA: v('volA'), volE: v('volE'), ecoA: v('ecoA') / n, ecoE: v('ecoE') / n,
+                iE: v('ri_LNE') };
+    ['CORTE', 'RELIGAÇÃO', 'LNA', 'SANÇÃO', 'OUTROS'].forEach((cl) => { r['ri_' + cl] = v('ri_' + cl); });
+    r.dTot = r.dA + r.dE;
+    r.iA = r.ri_CORTE + r['ri_RELIGAÇÃO'] + r.ri_LNA + r['ri_SANÇÃO'] + r.ri_OUTROS;
+    r.bruto = r.dTot + r.iA + r.iE;
+    r.liq = r.bruto + r.canc;                               // cancelamento vem negativo da fatura
+    ['A', 'E'].forEach((x) => {
+        r['vm' + x] = div(v('vol' + x), v('eco' + x));
+        r['tar' + x] = div(r['d' + x], r['vol' + x]);
+        r['tick' + x] = div(r['d' + x], v('eco' + x));
+    });
+    return r;
+}
+
+// Colunas: um mês (ou um ano) por coluna dentro do período, e o total do período
+function dhColunas() {
+    let de = +document.getElementById('dhDe').value, ate = +document.getElementById('dhAte').value;
+    if (de > ate) [de, ate] = [ate, de];
+    const meses = DH.dados.meses, idx = []; for (let i = de; i <= ate; i++) idx.push(i);
+    let cols;
+    if (document.getElementById('dhModo').value === 'anual') {
+        const anos = {}; idx.forEach((i) => { (anos[meses[i].slice(3)] = anos[meses[i].slice(3)] || []).push(i); });
+        cols = Object.keys(anos).sort().map((a) => ({ rotulo: a + (anos[a].length < 12 ? ` (${anos[a].length} meses)` : ''), idx: anos[a] }));
+    } else cols = idx.map((i) => ({ rotulo: dhRotuloMes(meses[i]), idx: [i] }));
+    if (cols.length > 1) cols.push({ rotulo: 'Total do período', idx, total: true });
+    return cols;
+}
+
+function dhFmt(v, f) {
+    if (v === null || v === undefined || !isFinite(v)) return '-';
+    return v.toLocaleString('pt-BR', { minimumFractionDigits: f === 'num' ? 0 : 2, maximumFractionDigits: f === 'num' ? 0 : 2 });
+}
+
+function dhVisivel(pai) {
+    for (let p = pai; p; p = (DH_LINHAS.find((l) => l[0] === p) || [])[3]) if (!DH.abertos.has(p)) return false;
+    return true;
+}
+
+function dhDesenhar() {
+    if (!dhIniciar()) return;
+    const tab = document.getElementById('dhTabela');
+    if (!DH.dados.meses.length) { tab.innerHTML = '<tbody><tr><td>Sem meses com dados.</td></tr></tbody>'; return; }
+    const sup = dhListaCidades(), cols = dhColunas(), vals = cols.map((c) => dhAgrega(sup, c.idx));
+    const temFilhos = new Set(DH_LINHAS.map((l) => l[3]).filter(Boolean));
+    const nivel = (k) => { let n = 0; for (let p = (DH_LINHAS.find((l) => l[0] === k) || [])[3]; p; p = DH_LINHAS.find((l) => l[0] === p)[3]) n++; return n; };
+    let h = '<thead><tr><th class="dh-rotulo">Econômico</th>' + cols.map((c) => `<th class="${c.total ? 'dh-total' : ''}">${c.rotulo}</th>`).join('') + '</tr></thead><tbody>';
+    DH_LINHAS.forEach(([k, rot, f, pai]) => {
+        if (!dhVisivel(pai)) return;
+        const grupo = temFilhos.has(k), aberto = DH.abertos.has(k);
+        const cls = [grupo ? 'dh-grupo' : '', f === 'titulo' ? 'dh-titulo' : '', pai ? '' : 'dre-forte', 'dh-n' + nivel(k)].filter(Boolean).join(' ');
+        const attr = grupo ? ` data-grupo="${k}" tabindex="0" aria-expanded="${aberto}"` : '';
+        const seta = grupo ? `<span class="acord-seta">${aberto ? '▾' : '▸'}</span> ` : '';
+        h += `<tr class="${cls}"${attr}><td class="dre-rotulo dh-rotulo">${seta}${rot}</td>`
+            + cols.map((c, i) => `<td class="num${c.total ? ' dh-total' : ''}${f !== 'titulo' && vals[i][k] < 0 ? ' neg' : ''}">${f === 'titulo' ? '' : dhFmt(vals[i][k], f)}</td>`).join('') + '</tr>';
+    });
+    tab.innerHTML = h + '</tbody>';
+}
+
+function dhBaixar() {
+    if (!dhIniciar()) return;
+    const sup = dhListaCidades(), cols = dhColunas(), vals = cols.map((c) => dhAgrega(sup, c.idx));
+    const linhas = DH_LINHAS.filter((l) => l[2] !== 'titulo').map(([k, rot, f]) => [rot].concat(vals.map((v) => {
+        const x = v[k]; return x === null || !isFinite(x) ? '' : Math.round(x * (f === 'num' ? 1 : 100)) / (f === 'num' ? 1 : 100);
+    })));
+    baixarPlanilha(['Econômico'].concat(cols.map((c) => c.rotulo)), linhas, 'DRE_historico_' + (sup === 'TODAS' ? 'todas' : sup));
+}

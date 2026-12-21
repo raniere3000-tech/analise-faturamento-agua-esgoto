@@ -44,8 +44,8 @@ body { font-family:var(--fonte); background:var(--cinza); margin:0; color:var(--
 .toggle button.active { background:var(--marinho); color:#FFFFFF; }
 button:focus-visible, input:focus-visible { outline:2px solid var(--azul-claro); outline-offset:2px; }
 
-#view-resumo, :is(#view-tabelas, #view-analise), #view-dre, #view-indiretas, #view-dados, #view-forecast { display:none; padding:0 16px 48px; }
-#view-resumo.ativo, :is(#view-tabelas, #view-analise).ativo, #view-dre.ativo, #view-indiretas.ativo, #view-dados.ativo, #view-forecast.ativo { display:block; }
+#view-resumo, :is(#view-tabelas, #view-analise), #view-dre, #view-drehist, #view-indiretas, #view-dados, #view-forecast { display:none; padding:0 16px 48px; }
+#view-resumo.ativo, :is(#view-tabelas, #view-analise).ativo, #view-dre.ativo, #view-drehist.ativo, #view-indiretas.ativo, #view-dados.ativo, #view-forecast.ativo { display:block; }
 
 /* ===== Seções ===== */
 /* o painel usa a largura toda da tela (sem teto); o PDF executivo mantém a largura de antes */
@@ -1016,3 +1016,25 @@ td.proj-ok, .proj-pct.proj-ok { color:#166534; } td.proj-baixo { color:#C2560C; 
 /* faturamento por projeto: executores fora da tabela de frentes (abaixo do quadro das Indiretas) */
 .proj-sub { font-size: 14px; margin: 18px 0 4px; text-wrap: balance; }
 .orc-emprestado { font-style: italic; color: var(--muted, #64748b); }
+
+/* DRE histórico */
+.dh-barra { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; margin:0 0 12px; font-size:13px; }
+.dh-barra label { display:inline-flex; gap:6px; align-items:center; color:var(--azul-claro); }
+.dh-barra select { min-height:32px; font-family:inherit; font-size:13px; }
+.dh-cidades { position:relative; }
+.dh-lista { position:absolute; z-index:20; top:calc(100% + 4px); left:0; min-width:240px; max-height:320px; overflow:auto; background:#fff;
+    border:1px solid var(--linha); border-radius:8px; box-shadow:0 8px 24px rgba(17,42,66,.14); padding:8px 10px; }
+.dh-lista label { display:flex; gap:6px; align-items:center; min-height:30px; color:var(--preto); }
+.dh-wrap { overflow:auto; max-height:75vh; }
+.tabela-dh { max-width:none; width:auto; font-variant-numeric:tabular-nums; }
+.tabela-dh th { position:sticky; top:0; z-index:2; white-space:nowrap; }
+.tabela-dh th.dh-rotulo, .tabela-dh td.dh-rotulo { position:sticky; left:0; z-index:1; background:#fff; min-width:260px; white-space:nowrap; }
+.tabela-dh th.dh-rotulo { z-index:3; background:var(--marinho); color:#fff; text-align:left; }
+.tabela-dh td.num { white-space:nowrap; }
+.tabela-dh tr.dh-grupo { cursor:pointer; }
+.tabela-dh tr.dh-grupo td { background:var(--tint); }
+.tabela-dh tr.dh-titulo td { background:var(--cinza); font-weight:700; }
+.tabela-dh tr.dh-n1 td.dh-rotulo { padding-left:24px; }
+.tabela-dh tr.dh-n2 td.dh-rotulo { padding-left:40px; }
+.tabela-dh td.dh-total { font-weight:700; background:var(--zebra); }
+.tabela-dh td.neg { color:var(--laranja-texto); }

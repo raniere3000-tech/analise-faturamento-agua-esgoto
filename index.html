@@ -498,7 +498,7 @@ body.sem-pasta #btnPasta, body.sem-pasta #btnLimparCache { display: none; }
 <header class="top">
   <div class="top-linha">
     <div>
-      <div class="eyebrow">Águas do Rio • Relatório Executivo <span class="versao-nuvem"><span class="versao" id="versao">v219</span><button type="button" class="nuvem nuvem-erro" id="nuvem" title="Sem pasta conectada: as alterações ficam só neste navegador" aria-label="Situação do salvamento na nuvem"></button><span class="nuvem-msg" id="nuvemMsg" role="status" aria-live="polite"></span></span></div>
+      <div class="eyebrow">Águas do Rio • Relatório Executivo <span class="versao-nuvem"><span class="versao" id="versao">v220</span><button type="button" class="nuvem nuvem-erro" id="nuvem" title="Sem pasta conectada: as alterações ficam só neste navegador" aria-label="Situação do salvamento na nuvem"></button><span class="nuvem-msg" id="nuvemMsg" role="status" aria-live="polite"></span></span></div>
       <h1 id="titulo">Análise de Faturamento — Água e Esgoto</h1>
     </div>
     <div class="filtros" id="filtros">
@@ -541,6 +541,7 @@ body.sem-pasta #btnPasta, body.sem-pasta #btnLimparCache { display: none; }
   <button class="tab" data-view="indiretas" type="button">Indiretas</button>
   <button class="tab" data-view="forecast" type="button">Forecast</button>
   <button class="tab" data-view="dre" type="button">DRE</button>
+  <button class="tab" data-view="drehist" type="button">DRE histórico</button>
   <button class="tab" data-view="fechamento" type="button">Fechamento</button>
   <button class="tab" data-view="garantia" type="button">Garantia</button>
   <button class="tab" data-view="plano" type="button">Plano de ação</button>
@@ -713,7 +714,7 @@ body.sem-pasta #btnPasta, body.sem-pasta #btnLimparCache { display: none; }
 <script src="faturamento/assets/tarifa.js"></script>
 <script>
 (() => {
-  const VERSAO_SITE = "v219-20261216"; // muda a cada alteração: o selo do cabeçalho é derivado daqui
+  const VERSAO_SITE = "v220-20261221"; // muda a cada alteração: o selo do cabeçalho é derivado daqui
   try { document.getElementById("versao").textContent = VERSAO_SITE.split("-")[0]; } catch (e) {}
   const EXTENSOES = [".csv", ".xlsx", ".xls"];
   const SAIDAS = {
@@ -1768,6 +1769,7 @@ body.sem-pasta #btnPasta, body.sem-pasta #btnLimparCache { display: none; }
     plano: ["Plano de ação", "Plano de ação colado da planilha, salvo na pasta para todos e incluído no PDF executivo"],
     onepage: ["One page", "Acompanhamento do faturamento numa folha vertical (lê bem no celular), baixado em PDF de uma página"],
     dre: ["DRE: orçado × realizado", "Realizado do mês contra o orçado RF e o orçado SUP, por superintendência"],
+    drehist: ["DRE histórico", "Realizado da DRE mês a mês ou por ano, por cidade, no período escolhido"],
     indiretas: ["Indiretas", "Orçado × realizado por classe, evolução mensal e ticket médio do serviço avulso"],
     resumo: ["Resumo", "KPIs, gráfico de faturamento por grupo e destaques do mês"],
     tabelas: ["Diretas", "Tabelas de água e esgoto por grupo, orçado por ciclo, consumo mínimo e Top 100"],
@@ -1776,7 +1778,7 @@ body.sem-pasta #btnPasta, body.sem-pasta #btnLimparCache { display: none; }
     forecast: ["Forecast", "Previsão de fechamento do mês, editável: ao mudar um valor, os totais e comparações se refazem"],
   };
   // quais filtros valem em cada aba (os demais ficam esmaecidos)
-  const APLICA = { dre: ["Sup", "Ref", "Mes"], indiretas: ["Sup", "Mes"], resumo: ["Sup", "Grupo", "Mes"], tabelas: ["Sup", "Grupo", "Mes"], analise: ["Sup", "Grupo", "Mes"], dados: ["Mes"], base: [], forecast: ["Sup", "Ref", "Mes"], garantia: ["Sup", "Grupo", "Mes"], fechamento: ["Sup"], plano: ["Sup", "Grupo", "Mes"], onepage: ["Sup", "Ref", "Mes", "Grupo"] };
+  const APLICA = { dre: ["Sup", "Ref", "Mes"], drehist: ["Sup"], indiretas: ["Sup", "Mes"], resumo: ["Sup", "Grupo", "Mes"], tabelas: ["Sup", "Grupo", "Mes"], analise: ["Sup", "Grupo", "Mes"], dados: ["Mes"], base: [], forecast: ["Sup", "Ref", "Mes"], garantia: ["Sup", "Grupo", "Mes"], fechamento: ["Sup"], plano: ["Sup", "Grupo", "Mes"], onepage: ["Sup", "Ref", "Mes", "Grupo"] };
 
   function aplicaFiltros() {
     document.querySelectorAll("#nav .tab").forEach((t) => t.classList.toggle("active", t.dataset.view === filtrosEstado.view));
@@ -1808,7 +1810,7 @@ body.sem-pasta #btnPasta, body.sem-pasta #btnLimparCache { display: none; }
     try { infoFiltros = el ? JSON.parse(el.textContent) : null; } catch (e) { infoFiltros = null; }
     // esconde, dentro do relatório, os controles que ficam no cabeçalho do site
     const estilo = doc.createElement("style");
-    estilo.textContent = ".header-exec, .toolbar { display: none !important; } #view-resumo, #view-tabelas, #view-analise, #view-dre, #view-indiretas, #view-garantia, #view-plano, #view-fechamento, #view-onepage, #view-dados { padding-top: 16px; }";
+    estilo.textContent = ".header-exec, .toolbar { display: none !important; } #view-resumo, #view-tabelas, #view-analise, #view-dre, #view-drehist, #view-indiretas, #view-garantia, #view-plano, #view-fechamento, #view-onepage, #view-dados { padding-top: 16px; }";
     doc.head.appendChild(estilo);
     filtrosEstado.sup = "TODAS"; filtrosEstado.ref = infoFiltros.refPadrao || "";
     filtrosEstado.mes = infoFiltros ? infoFiltros.mesAtual : null;
@@ -2339,6 +2341,7 @@ body.sem-pasta #btnPasta, body.sem-pasta #btnLimparCache { display: none; }
     { cap: "Abas", aba: "indiretas", f: true, sel: ".ritmo-card", t: "Andamento do mês", h: "<p>O realizado contra o que deveria estar no dia útil: % do esperado, quanto faz e quanto precisa por dia útil.</p><ul><li><b>Orçado</b>, <b>Dia útil de referência</b> e <b>Cortes</b> são filtros só deste quadro.</li><li><b>Considerar o forecast</b>: a classe com forecast ajustado à mão (✎) desconta esse valor do que precisa por dia.</li></ul>" },
     { cap: "Abas", aba: "forecast", sel: "#nav .tab[data-view='forecast']", t: "Forecast", h: "<p>A previsão de fechamento: Realizado + Forecast contra os orçados.</p><ul><li>Clique num valor da coluna <b>Forecast ✎</b> para editar.</li><li>Ou digite a <b>meta 🎯</b> em Realizado + Forecast.</li><li><b>↺</b> volta a linha ao automático.</li></ul><p class=\"tour-nota\">O forecast é o mesmo das Indiretas: editar aqui muda lá também.</p>" },
     { cap: "Abas", aba: "dre", sel: "#nav .tab[data-view='dre']", t: "DRE", h: "<p>O realizado do mês contra o orçado RF e o SUP, linha a linha, com Δ % contra cada orçado.</p>" },
+    { cap: "Abas", aba: "drehist", sel: "#nav .tab[data-view='drehist']", t: "DRE histórico", h: "<p>O realizado da DRE mês a mês (ou por ano), por cidade, para ver o comportamento no tempo. Escolha o período, o modo e as cidades; clique numa linha com ▸ para abrir o detalhe. <b>Baixar Excel</b> leva a tabela como está na tela.</p>" },
     { cap: "Abas", aba: "fechamento", sel: "#nav .tab[data-view='fechamento']", t: "Fechamento", h: "<p>Os números oficiais do BI. No Power BI use <b>Copiar visual</b> (ou um print) e cole aqui com Ctrl+V: o painel lê os números da imagem. Confira antes de salvar.</p>" },
     { cap: "Abas", aba: "garantia", sel: "#nav .tab[data-view='garantia']", t: "Garantia", h: "<p>A análise de garantia do mês, sempre com os valores que vieram do sistema.</p>" },
     { cap: "Abas", aba: "garantia", f: true, sel: ".gar-sub", t: "As cinco partes da Garantia", h: "<ul><li><b>Top 1000</b>, <b>Aumentos e quedas</b> e <b>Situação de lançamento</b>: listas para escolher o que analisar.</li><li><b>Análise de Garantia</b>: as matrículas analisadas, com média, motivo, retorno, O.S. e a conferência faturado × pedido.</li><li><b>Resumo de Ganhos</b>: o resultado do mês e o controle das O.S.</li></ul>" },
