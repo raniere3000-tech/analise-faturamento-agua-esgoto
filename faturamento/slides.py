@@ -281,14 +281,63 @@ def _dias(slide, y, it):
            11, "l", MSO_ANCHOR.MIDDLE)
 
 
-def _texto_dre(slide):
-    """Quadro de texto à direita do DRE: o mesmo do modelo (a pessoa atualiza no PowerPoint)."""
+def _texto_dre(slide, conteudo=None):
+    """Quadro de texto à direita do DRE, com o visual do modelo. `conteudo` = {"secoes": [{"titulo", "pars": [[[texto, negrito],
+    ...], ...]}]}: as justificativas do painel. Sem `conteudo` (relatório antigo), fica o texto do modelo."""
     if not os.path.exists(TEXTO_DRE):
         return
     grupo = etree.fromstring(open(TEXTO_DRE, "rb").read())
+    if isinstance(conteudo, dict):
+        _preenche_texto_dre(grupo, conteudo.get("secoes") or [])
     arvore = slide.shapes._spTree
     for el in grupo:
         arvore.append(copy.deepcopy(el))
+
+
+def _preenche_texto_dre(grupo, secoes):
+    """Troca o texto do modelo pelas seções: título no formato do título do modelo, parágrafos no formato do corpo."""
+    caixa = next((sp for sp in grupo if sp.find(".//" + qn("p:txBody")) is not None
+                  and any(t.text for t in sp.iter(qn("a:t")))), None)
+    if caixa is None:
+        return
+    corpo = caixa.find(".//" + qn("p:txBody"))
+    pars = corpo.findall(qn("a:p"))
+    if len(pars) < 2:
+        return
+    p_tit, p_txt = copy.deepcopy(pars[0]), copy.deepcopy(pars[1])
+    for p in pars:
+        corpo.remove(p)
+    if not secoes:
+        secoes = [{"titulo": "Justificativas", "pars": [[["Sem justificativas no painel para este mês.", False]]]}]
+    total = sum(len(t) for sec in secoes for par in sec.get("pars") or [] for t, _ in par) + 60 * len(secoes)
+    escala = max(0.6, min(1.0, (2100 / total) ** 0.5)) if total else 1.0
+
+    def paragrafo(modelo, partes, tam_padrao):
+        p = copy.deepcopy(modelo)
+        runs = p.findall(qn("a:r"))
+        r0 = runs[0]
+        for r in runs:
+            p.remove(r)
+        fim = p.find(qn("a:endParaRPr"))
+        for texto, negrito in partes:
+            r = copy.deepcopy(r0)
+            rpr = r.find(qn("a:rPr"))
+            if rpr is not None:
+                rpr.set("b", "1" if negrito else "0")
+                rpr.set("sz", str(int(round(int(rpr.get("sz") or tam_padrao) * escala / 50.0) * 50)))
+                rpr.set("lang", "pt-BR")
+            r.find(qn("a:t")).text = texto
+            if fim is not None:
+                fim.addprevious(r)
+            else:
+                p.append(r)
+        return p
+    for sec in secoes:
+        corpo.append(paragrafo(p_tit, [[sec.get("titulo") or "", True]], 1150))
+        for par in sec.get("pars") or []:
+            partes = [[str(t), bool(b)] for t, b in par if str(t)]
+            if partes:
+                corpo.append(paragrafo(p_txt, partes, 900))
 
 
 def _ids_unicos(slide):
@@ -345,7 +394,7 @@ def _monta_slide(prs, layout, sl, atualizado):
             _tabela(s, tab, X0, y, larg_area, larg, alt, it.get("nome"))
         y += h + (0.08 if it["tipo"] == "sub" else GAP)
     if sl.get("texto_dre"):
-        _texto_dre(s)
+        _texto_dre(s, sl.get("texto_dre"))
     if atualizado:                                         # igual ao modelo: canto de baixo, à direita (editável, pode apagar)
         _texto(s, 9.25, 6.95, 2.65, 0.3, [(atualizado, False, CINZA)], 11, "r", MSO_ANCHOR.MIDDLE, nome="Dados atualizados")
     _ids_unicos(s)

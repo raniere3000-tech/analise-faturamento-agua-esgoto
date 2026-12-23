@@ -76,3 +76,20 @@ def test_site_relatorio_e_worker_ligados():
     assert '"faturamento/slides.py"' in wk and '"faturamento/assets/modelo_slides.pptx"' in wk and "faseSlides" in wk
     assert "python_pptx-1.0.2-py3-none-any.whl" in wk and os.path.exists(os.path.join(RAIZ, "lib", "python_pptx-1.0.2-py3-none-any.whl"))
     assert "def slides(spec_json, caminho)" in ex
+
+
+def test_quadro_do_dre_traz_as_justificativas_do_painel():
+    """O quadro de texto do slide DRE sai das justificativas do painel (não do texto fixo do modelo), com o negrito."""
+    texto = {"secoes": [{"titulo": "Faturamento Direto Água", "pars": [[["Grupo 501: ", True], ["Queda de ", False], ["R$ 1.000", True]]]},
+                        {"titulo": "Observações gerais", "pars": [[["Mês com feriado.", False]]]}]}
+    p = _abre({"sup": "Interior", "mes": "Dezembro/2026", "slides": [{"titulo": "DRE", "largura": 7.55, "texto_dre": texto, "itens": [_tab(5)]}]})
+    caixa = next(sh for sh in p.slides[0].shapes if sh.has_text_frame and sh.name == "Text 4")
+    pars = [[(r.text, bool(r.font.bold)) for r in par.runs] for par in caixa.text_frame.paragraphs]
+    assert pars == [[("Faturamento Direto Água", True)], [("Grupo 501: ", True), ("Queda de ", False), ("R$ 1.000", True)],
+                    [("Observações gerais", True)], [("Mês com feriado.", False)]]
+    assert "515" not in caixa.text_frame.text                     # o texto antigo do modelo não aparece mais
+    vazio = _abre({"slides": [{"titulo": "DRE", "texto_dre": {"secoes": []}, "itens": [_tab(5)]}]})
+    caixa = next(sh for sh in vazio.slides[0].shapes if sh.has_text_frame and sh.name == "Text 4")
+    assert "Sem justificativas" in caixa.text_frame.text
+    js = open(os.path.join(RAIZ, "faturamento", "assets", "relatorio.js"), encoding="utf-8").read()
+    assert "texto_dre: slJustificativas(sup)" in js and "prevRecalcularTodas();\n    const sup = ESTADO.sup" in js
