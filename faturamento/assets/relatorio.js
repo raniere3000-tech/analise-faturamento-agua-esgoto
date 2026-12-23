@@ -5332,8 +5332,53 @@ function slTabela(tab, opcoes = {}) {
     });
     return { linhas };
 }
+// Justificativas do painel (card do Resumo) → quadro de texto do slide DRE: água, esgoto e observações gerais, por grupo.
+// Com uma superintendência escolhida, só os grupos dela. Negrito do texto vai junto. [[texto, negrito], ...] por parágrafo.
+function slParagrafos(el, prefixo) {
+    const pars = [[]];
+    const novo = () => { if (pars[pars.length - 1].length) pars.push([]); };
+    const anda = (n, b) => {
+        if (n.nodeType === 3) { const t = n.textContent.replace(/\s+/g, ' '); if (t.trim() || pars[pars.length - 1].length) pars[pars.length - 1].push([t, b]); return; }
+        if (n.nodeType !== 1 || n.matches('button, script, style, img')) return;
+        if (n.tagName === 'BR') { novo(); return; }
+        const bloco = /^(P|DIV|LI|UL|OL|H\d)$/.test(n.tagName);
+        if (bloco) novo();
+        const negrito = b || /^(B|STRONG)$/.test(n.tagName) || parseInt(n.style.fontWeight, 10) >= 600;
+        n.childNodes.forEach((c) => anda(c, negrito));
+        if (bloco) novo();
+    };
+    el.childNodes.forEach((c) => anda(c, false));
+    return pars.map((par) => {
+        const p = par.slice();
+        if (p.length) { p[0] = [p[0][0].replace(/^\s+/, ''), p[0][1]]; p[p.length - 1] = [p[p.length - 1][0].replace(/\s+$/, ''), p[p.length - 1][1]]; }
+        return p.filter(([t]) => t);
+    }).filter((p) => p.length).map((p, i) => (prefixo && i === 0 ? [[prefixo, true]].concat(p) : p));
+}
+function slJustificativas(sup) {
+    const lista = document.getElementById('lista-justificativas');
+    if (!lista) return { secoes: [] };
+    let mapa = {};
+    try { mapa = JSON.parse(document.getElementById('info-filtros').textContent).grupoSup || {}; } catch (e) { mapa = {}; }
+    const supDe = (g) => { const k = Object.keys(mapa).find((x) => normGrupo(x) === normGrupo(g)); return k ? mapa[k] : null; };
+    const secoes = { agua: [], esgoto: [], geral: [] };
+    lista.querySelectorAll('.jg').forEach((b) => {
+        const g = b.dataset.grupo || '';
+        if (g && sup && sup !== 'TODAS' && supDe(g) && supDe(g) !== sup) return;
+        ['agua', 'esgoto'].forEach((serv) => {
+            const txt = b.querySelector(`[data-serv="${serv}"] .jg-txt`);
+            if (!txt) return;
+            secoes[g ? serv : 'geral'].push(...slParagrafos(txt, g ? `Grupo ${g}: ` : ''));
+        });
+    });
+    const titulos = { agua: 'Faturamento Direto Água', esgoto: 'Faturamento Direto Esgoto', geral: 'Observações gerais' };
+    return { secoes: Object.keys(titulos).filter((k) => secoes[k].length).map((k) => ({ titulo: titulos[k], pars: secoes[k] })) };
+}
 const slForte = (tr) => tr.classList.contains('dre-forte') || tr.classList.contains('linha-total') || tr.classList.contains('linha-media');
 async function slidesSpec(semDiv) {
+    // valor ainda sendo digitado (forecast, meta 🎯 ou justificativa): confirma antes de ler a tela, e refaz as contas do forecast
+    const ativo = document.activeElement;
+    if (ativo && ativo !== document.body && ativo.closest && ativo.closest('.prev-edit, .prev-meta-edit, .jg-txt')) ativo.blur();
+    prevRecalcularTodas();
     const sup = ESTADO.sup, mes = ESTADO.mes;
     const nomeMes = ((document.querySelector('#selMes option[value="' + mes + '"]') || {}).textContent || mes || '').trim();
     const supNome = supDoPainel() === 'LESTE' ? 'Leste' : 'Interior';
@@ -5351,7 +5396,7 @@ async function slidesSpec(semDiv) {
         const tinha = tDre.classList.contains('prev-sem-forecast'); tDre.classList.add('prev-sem-forecast');
         const t = tab(tDre, 8.5, 8, (tr) => (slForte(tr) ? 'forte' : 'corpo'));
         if (!tinha) tDre.classList.remove('prev-sem-forecast');
-        if (t) slides.push({ titulo: 'DRE', largura: 7.55, texto_dre: true, itens: [t] });
+        if (t) slides.push({ titulo: 'DRE', largura: 7.55, texto_dre: slJustificativas(sup), itens: [t] });
     }
     // 2. Análise de Garantia: os cartões, o Resumo e o quadro por grupo (como o print, sem vazamento, vistoria e sem retorno)
     try {
