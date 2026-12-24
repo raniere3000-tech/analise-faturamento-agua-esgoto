@@ -771,3 +771,5 @@ def test_peso_de_cada_ciclo_soma_100_e_fecha_no_orcado(sessao):
     pagina = open(sessao.caminho_html, encoding="utf-8").read()
     assert "Peso de cada ciclo no orçado" in pagina
     assert 'class="peso-proj" data-serv="a"' in pagina and "proj-aa" in pagina and "data-pa=" in pagina   # projeção digitada
+    assert 'class="peso-ciclo-dados"' in pagina and "class=\"btn-just peso-baixar\"" in pagina      # Excel com a projeção
+    assert "criaSync('projecaoCiclos'" in pagina and "PESO_PROJ_LS" in pagina                       # salva no navegador e na pasta

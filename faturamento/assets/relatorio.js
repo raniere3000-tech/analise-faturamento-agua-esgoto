@@ -2344,7 +2344,7 @@ function marcaNuvem(nome, r) {
 // clique na nuvem: grava tudo o que está na tela e relê a pasta; devolve true se tudo foi salvo
 window.sincronizarTudo = async function () {
     if (!compartilhado()) return false;
-    const r = [await syncForecast.empurrar(), await syncSituacao.empurrar(), await syncGarantia.empurrar(), await syncGarLiberadas.empurrar(), await syncFechamento.empurrar(), await syncPlano.empurrar(), await syncOnePage.empurrar(), await salvarJustificativas()];
+    const r = [await syncForecast.empurrar(), await syncSituacao.empurrar(), await syncGarantia.empurrar(), await syncGarLiberadas.empurrar(), await syncFechamento.empurrar(), await syncPlano.empurrar(), await syncOnePage.empurrar(), (typeof syncProjCiclos !== 'undefined' ? await syncProjCiclos.empurrar() : true), await salvarJustificativas()];
     puxarAjustesCompartilhados(); lerJustificativasDaPasta();
     return r.every(Boolean);
 };
@@ -2434,6 +2434,7 @@ function puxarAjustesCompartilhados() {
     if (typeof syncFechamento !== 'undefined') syncFechamento.puxar();
     if (typeof syncPlano !== 'undefined') syncPlano.puxar();
     if (typeof syncOnePage !== 'undefined') syncOnePage.puxar();
+    if (typeof syncProjCiclos !== 'undefined') syncProjCiclos.puxar();
 }
 // chamado pelo site quando o arquivo da pasta mudou (outra pessoa salvou) ou ao voltar para a aba
 window.puxarTudoDaPasta = function () { puxarAjustesCompartilhados(); lerJustificativasDaPasta(); };
@@ -5678,6 +5679,53 @@ function pesoProjetar(caixa) {
         if (res) { res.hidden = !partes.length; res.innerHTML = partes.length ? '<b>Projeção do valor digitado</b> — ' + partes.join('; ') + '.' : ''; }
     });
 }
+// Valor digitado: salvo por mês neste navegador e na pasta conectada (quem abrir a mesma pasta vê); volta ao abrir o relatório
+const PESO_PROJ_LS = 'faturamento_projecao_ciclos';
+let pesoProjMapa = {};
+try { pesoProjMapa = JSON.parse(localStorage.getItem(PESO_PROJ_LS) || '{}') || {}; } catch (e) { pesoProjMapa = {}; }
+function pesoProjSalvarLocal() { try { localStorage.setItem(PESO_PROJ_LS, JSON.stringify(pesoProjMapa)); } catch (e) { /* sem armazenamento */ } }
+function pesoProjAplicar() {
+    document.querySelectorAll('.peso-ciclo-filtros[data-ref]').forEach((f) => {
+        const v = pesoProjMapa[f.dataset.ref] || {};
+        f.querySelectorAll('.peso-proj').forEach((i) => { if (document.activeElement !== i) i.value = v[i.dataset.serv] || ''; });
+        pesoProjetar(f.closest('.val-bloco'));
+    });
+}
 document.addEventListener('input', (e) => {
-    const i = e.target.closest && e.target.closest('.peso-proj'); if (i) pesoProjetar(i.closest('.val-bloco'));
+    const i = e.target.closest && e.target.closest('.peso-proj'); if (!i) return;
+    const caixa = i.closest('.val-bloco'), ref = caixa.querySelector('.peso-ciclo-filtros').dataset.ref, v = {};
+    caixa.querySelectorAll('.peso-proj').forEach((x) => { if (x.value.trim()) v[x.dataset.serv] = x.value.trim(); });
+    if (Object.keys(v).length) pesoProjMapa[ref] = v; else delete pesoProjMapa[ref];
+    pesoProjSalvarLocal();
+    if (typeof syncProjCiclos !== 'undefined') syncProjCiclos.agendar();
+    pesoProjetar(caixa);
+});
+var syncProjCiclos = criaSync('projecaoCiclos', 'Projeção por ciclo', () => pesoProjMapa,
+    (m) => { pesoProjMapa = m; pesoProjSalvarLocal(); }, () => pesoProjAplicar(),
+    () => !!(document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('peso-proj')));
+document.addEventListener('DOMContentLoaded', () => { pesoProjAplicar(); syncProjCiclos.puxar(); });
+// Excel da tabela do peso de cada ciclo, com as colunas da projeção digitada (% em pontos percentuais)
+document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('.peso-baixar'); if (!b) return;
+    const bloco = b.closest('.peso-ciclo-bloco'), caixa = b.closest('.val-bloco');
+    let linhas = []; try { linhas = JSON.parse(bloco.querySelector('.peso-ciclo-dados').textContent); } catch (x) { linhas = []; }
+    if (!linhas.length) return;
+    const val = {}; caixa.querySelectorAll('.peso-proj').forEach((i) => { val[i.dataset.serv] = i.value.trim() === '' ? null : prevLer(i.value); });
+    const cols = Object.keys(linhas[0]), extra = [];
+    if (val.a != null) extra.push(['Projeção Água do ciclo', 'a', false], ['Projeção Água acumulada', 'a', true]);
+    if (val.e != null) extra.push(['Projeção Esgoto do ciclo', 'e', false], ['Projeção Esgoto acumulada', 'e', true]);
+    const acum = { a: 0, e: 0 };
+    const corpo = linhas.map((l) => {
+        const pa = l['% Água (faturamento)'] || 0, pe = l['% Esgoto (faturamento)'] || 0;
+        acum.a += pa; acum.e += pe;
+        const base = cols.map((c) => (c.startsWith('%') && typeof l[c] === 'number' ? Math.round(l[c] * 1e6) / 1e4 : typeof l[c] === 'number' ? Math.round(l[c] * 100) / 100 : l[c]));
+        return base.concat(extra.map(([, s, ac]) => Math.round((ac ? acum[s] : (s === 'a' ? pa : pe)) * val[s] * 100) / 100));
+    });
+    const cab = cols.map((c) => (c.startsWith('%') ? c.replace(/^% /, '') + ' (%)' : c)).concat(extra.map(([n]) => n));
+    if (val.a != null || val.e != null) {
+        corpo.push(cab.map(() => ''));
+        if (val.a != null) corpo.push(['Faturamento de água digitado para a projeção', val.a].concat(cab.slice(2).map(() => '')));
+        if (val.e != null) corpo.push(['Faturamento de esgoto digitado para a projeção', val.e].concat(cab.slice(2).map(() => '')));
+    }
+    baixarPlanilha(cab, corpo, b.dataset.arquivo);
 });

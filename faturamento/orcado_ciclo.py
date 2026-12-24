@@ -229,7 +229,7 @@ def pesos_ciclo_html(ctx):
     """Tópico da aba Dados: a % de cada ciclo e o orçado parcial (acumulado até o ciclo), por orçado e superintendência."""
     from .dre import lista_sups, _nome_sup
     from .formatacao import fmt_num, nome_mes
-    from .tabelas_html import botao_download_xlsx, xlsx_bytes
+    import json
     if getattr(ctx, "base_completa", None) is None or not len(ctx.orcado):
         return '<p class="nota-secao">Sem planilha de orçado ou sem base de faturamento.</p>'
     fontes, _ = _fontes(ctx)
@@ -272,12 +272,15 @@ def pesos_ciclo_html(ctx):
                       f'água {pct(pa)} do orçado = <b>{moeda(pa * oa)}</b> (realizado {moeda(fat["Realizado Água"].sum())}); '
                       f'esgoto {pct(pe)} = <b>{moeda(pe * oe)}</b> (realizado {moeda(fat["Realizado Esgoto"].sum())}).</p>'
                       '<p class="nota-secao peso-proj-resumo" hidden></p>')
-            botao = botao_download_xlsx("Baixar tabela (Excel)", f"peso_ciclos_{''.join(c for c in f if c.isalnum())}_{sup}.xlsx",
-                                        xlsx_bytes({"Peso por ciclo": df}))
+            nome_xlsx = f"peso_ciclos_{''.join(c for c in f if c.isalnum())}_{sup}"
+            botao = (f'<button type="button" class="btn-just peso-baixar" data-arquivo="{e(nome_xlsx)}" title="Baixar a tabela com a '
+                     'projeção digitada (Excel)" aria-label="Baixar a tabela com a projeção digitada (Excel)">&#11015;</button>')
+            dados_js = json.dumps(df.to_dict(orient="records"), ensure_ascii=False).replace("</", "<\\/")
             blocos.append(f'<div class="peso-ciclo-bloco" data-fonte="{e(f)}" data-sup="{e(sup)}"{"" if primeiro else " hidden"}>'
                           f'<h4>{html.escape(f)} — {html.escape(_nome_sup(sup))} {botao}</h4>{resumo}'
                           '<div class="tabela-wrap"><table class="tabela-dados tabela-peso-ciclo"><thead><tr>'
-                          + "".join(f"<th>{c}</th>" for c in cab) + "</tr></thead><tbody>" + "".join(corpo) + "</tbody></table></div></div>")
+                          + "".join(f"<th>{c}</th>" for c in cab) + "</tr></thead><tbody>" + "".join(corpo) + "</tbody></table></div>"
+                          f'<script type="application/json" class="peso-ciclo-dados">{dados_js}</script></div>')
             primeiro = False
     if not blocos:
         return '<p class="nota-secao">Sem orçado de diretas no mês para calcular o peso dos ciclos.</p>'
@@ -288,8 +291,9 @@ def pesos_ciclo_html(ctx):
             f'faturamento de água (ou de esgoto) nos 3 meses anteriores (<b>{html.escape(refs)}</b>), o mesmo do Orçado por ciclo da '
             'aba Diretas. Numa superintendência, a % é refeita só entre os grupos dela e o orçado é o dela. O Excel traz também a % '
             'pelo volume e pelas economias. Linhas em destaque: grupos que já faturaram no mês. Para projetar outro valor, digite o '
-            'faturamento de água e/ou de esgoto do mês: as colunas Projeção repartem esse valor pela % de cada ciclo.</p>'
-            '<div class="peso-ciclo-filtros">'
+            'faturamento de água e/ou de esgoto do mês: as colunas Projeção repartem esse valor pela % de cada ciclo. O valor fica salvo para o mês (neste navegador e na pasta '
+            'conectada, para quem abrir a mesma pasta) e vai no Excel.</p>'
+            f'<div class="peso-ciclo-filtros" data-ref="{e(ctx.ref_atual)}">'
             f'<label>Orçado <select class="peso-ciclo-sel" data-campo="fonte">{opc([(f, f) for f in fontes])}</select></label> '
             f'<label>Superintendência <select class="peso-ciclo-sel" data-campo="sup">{opc([(s, _nome_sup(s)) for s in sups])}</select></label>'
             '<label>Projetar faturamento de água R$ <input type="text" inputmode="decimal" class="peso-proj" data-serv="a" '
