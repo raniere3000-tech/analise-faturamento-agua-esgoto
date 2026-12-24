@@ -5,6 +5,7 @@ import html
 from .config import chave_texto
 from .formatacao import nome_mes
 from .dre import linha_do_orcado, prepara
+from .orcado_ciclo import pesos_ciclo_html
 from .validacao import gera_validacao_html
 
 NOME_LINHA_DRE = {
@@ -118,4 +119,5 @@ def gera_aba_dados_html(ctx):
             + topico(f"Conferência dos KPIs — {html.escape(ctx.mes_atual)}", _conferencia_kpis(ctx))
             + topico("Bases carregadas", _tabela(["Tipo", "Arquivo", "Linhas", "Meses", "Observação"], linhas))
             + topico("Orçado: linhas reconhecidas", orcado)
+            + topico(f"Peso de cada ciclo no orçado (orçado parcial) — {html.escape(ctx.mes_atual)}", pesos_ciclo_html(ctx))
             + gera_validacao_html(ctx) + '</div>')

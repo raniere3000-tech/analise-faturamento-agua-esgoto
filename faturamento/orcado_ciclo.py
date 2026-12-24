@@ -171,3 +171,116 @@ def gera_tabelas_orcado_ciclo_html(ctx):
     corpo = "".join(f'<div class="orc-ciclo-bloco" data-orc-ciclo="{e(f)}"{"" if i == 0 else " hidden"}>{t}</div>'
                     for i, (f, t) in enumerate(blocos))
     return seletor + corpo + orcados_por_grupo_html(ctx)
+
+
+# ---------- Aba Dados: peso de cada ciclo e orçado parcial ----------
+def _ordem_grupo(g):
+    from .leitura import chave_grupo
+    k = chave_grupo(g)
+    try:
+        return (0, float(k), k)
+    except ValueError:
+        return (1, 0.0, k)
+
+
+def pesos_ciclo_df(ctx, fonte, sup=TODAS):
+    """Uma linha por ciclo (grupo), na ordem de leitura: peso no faturamento, volume e economias (água e esgoto), o peso
+    acumulado e o orçado do ciclo e acumulado (orçado do mês da superintendência × peso). Numa superintendência, os pesos
+    são refeitos só entre os grupos dela (somam 100%)."""
+    from .leitura import chave_grupo
+    orc = orcado(ctx, fonte, sup, ctx.ref_atual) or {}
+    gsup = getattr(ctx, "grupo_sup", None) or {}
+    pesos = {s: pesos_por_ciclo(ctx, rub) for s, rub in (("A", "AGUA"), ("E", "ESGOTO"))}
+    real = {s: _realizado_por_grupo(ctx, rub) for s, rub in (("A", "AGUA"), ("E", "ESGOTO"))}
+    grupos = set()
+    for s in pesos.values():
+        for m in s.values():
+            grupos |= set(m)
+    if sup != TODAS:
+        grupos = {g for g in grupos if gsup.get(chave_grupo(g)) == sup}
+    grupos = sorted(grupos, key=_ordem_grupo)
+    if not grupos:
+        return pd.DataFrame()
+    norm = {}
+    for s in ("A", "E"):
+        for m in METRICAS:
+            tot = sum(pesos[s][m].get(g, 0.0) for g in grupos)
+            norm[(s, m)] = {g: (pesos[s][m].get(g, 0.0) / tot if tot else 0.0) for g in grupos}
+    linhas, acum = [], {"A": 0.0, "E": 0.0}
+    for g in grupos:
+        fat = lambda s: float(real[s].loc[g, "Faturamento"]) if len(real[s]) and g in real[s].index else 0.0
+        l = {"Grupo": g, "Superintendência": gsup.get(chave_grupo(g), "SEM SUP"),
+             "Faturado no mês": "Sim" if fat("A") or fat("E") else "Não"}
+        for s, nome, k in (("A", "Água", "dA"), ("E", "Esgoto", "dE")):
+            p = norm[(s, "valor")][g]
+            acum[s] += p
+            l[f"% {nome} (faturamento)"] = p
+            l[f"% {nome} acumulado"] = acum[s]
+            l[f"Orçado {nome} do ciclo"] = p * (orc.get(k) or 0.0)
+            l[f"Orçado {nome} acumulado"] = acum[s] * (orc.get(k) or 0.0)
+            l[f"Realizado {nome}"] = fat(s)
+            l[f"% {nome} (volume)"] = norm[(s, "volume")][g]
+            l[f"% {nome} (economias)"] = norm[(s, "economias")][g]
+        linhas.append(l)
+    return pd.DataFrame(linhas)
+
+
+def pesos_ciclo_html(ctx):
+    """Tópico da aba Dados: a % de cada ciclo e o orçado parcial (acumulado até o ciclo), por orçado e superintendência."""
+    from .dre import lista_sups, _nome_sup
+    from .formatacao import fmt_num, nome_mes
+    from .tabelas_html import botao_download_xlsx, xlsx_bytes
+    if getattr(ctx, "base_completa", None) is None or not len(ctx.orcado):
+        return '<p class="nota-secao">Sem planilha de orçado ou sem base de faturamento.</p>'
+    fontes, _ = _fontes(ctx)
+    fontes = [f for f in fontes if "SUP" not in f.upper()] + [f for f in fontes if "SUP" in f.upper()]
+    sups = [s for s in lista_sups(ctx) if s != "SEM SUP"]
+    e = lambda v: html.escape(str(v), quote=True)
+    pct = lambda v: fmt_num(v * 100, 2) + "%"
+    moeda = lambda v: "R$ " + fmt_num(v, 2)
+    blocos, primeiro = [], True
+    for f in fontes:
+        for sup in sups:
+            df = pesos_ciclo_df(ctx, f, sup)
+            if not len(df):
+                continue
+            cab = ["Grupo", "Faturado no mês", "% Água", "% Água acumulado", "Orçado água do ciclo", "Orçado água acumulado",
+                   "% Esgoto", "% Esgoto acumulado", "Orçado esgoto do ciclo", "Orçado esgoto acumulado"]
+            corpo = []
+            for _, l in df.iterrows():
+                cls = ' class="ciclo-faturado"' if l["Faturado no mês"] == "Sim" else ""
+                corpo.append(f"<tr{cls}><td>{html.escape(str(l['Grupo']))}</td><td>{l['Faturado no mês']}</td>"
+                             + "".join(f'<td class="num">{fn(l[c])}</td>' for fn, c in (
+                                 (pct, "% Água (faturamento)"), (pct, "% Água acumulado"), (moeda, "Orçado Água do ciclo"),
+                                 (moeda, "Orçado Água acumulado"), (pct, "% Esgoto (faturamento)"), (pct, "% Esgoto acumulado"),
+                                 (moeda, "Orçado Esgoto do ciclo"), (moeda, "Orçado Esgoto acumulado"))) + "</tr>")
+            fat = df[df["Faturado no mês"] == "Sim"]
+            pa, pe = fat["% Água (faturamento)"].sum(), fat["% Esgoto (faturamento)"].sum()
+            oa = df["Orçado Água do ciclo"].sum()
+            oe = df["Orçado Esgoto do ciclo"].sum()
+            corpo.append(f'<tr class="linha-total"><td>Total</td><td>{len(fat)} de {len(df)} faturados</td>'
+                         f'<td class="num">100,00%</td><td></td><td class="num">{moeda(oa)}</td><td></td>'
+                         f'<td class="num">100,00%</td><td></td><td class="num">{moeda(oe)}</td><td></td></tr>')
+            resumo = (f'<p class="nota-secao"><b>Orçado parcial dos grupos já faturados em {html.escape(nome_mes(ctx.ref_atual))}</b>: '
+                      f'água {pct(pa)} do orçado = <b>{moeda(pa * oa)}</b> (realizado {moeda(fat["Realizado Água"].sum())}); '
+                      f'esgoto {pct(pe)} = <b>{moeda(pe * oe)}</b> (realizado {moeda(fat["Realizado Esgoto"].sum())}).</p>')
+            botao = botao_download_xlsx("Baixar tabela (Excel)", f"peso_ciclos_{''.join(c for c in f if c.isalnum())}_{sup}.xlsx",
+                                        xlsx_bytes({"Peso por ciclo": df}))
+            blocos.append(f'<div class="peso-ciclo-bloco" data-fonte="{e(f)}" data-sup="{e(sup)}"{"" if primeiro else " hidden"}>'
+                          f'<h4>{html.escape(f)} — {html.escape(_nome_sup(sup))} {botao}</h4>{resumo}'
+                          '<div class="tabela-wrap"><table class="tabela-dados tabela-peso-ciclo"><thead><tr>'
+                          + "".join(f"<th>{c}</th>" for c in cab) + "</tr></thead><tbody>" + "".join(corpo) + "</tbody></table></div></div>")
+            primeiro = False
+    if not blocos:
+        return '<p class="nota-secao">Sem orçado de diretas no mês para calcular o peso dos ciclos.</p>'
+    refs = ", ".join(nome_mes(r) for r in _refs_base(ctx)) or "sem meses anteriores na base"
+    opc = lambda itens: "".join(f'<option value="{e(v)}">{html.escape(t)}</option>' for v, t in itens)
+    return ('<p class="nota-secao">Quanto cada ciclo (grupo de leitura) pesa no orçado do mês, para fazer o orçado parcial: '
+            'some a % dos grupos que já faturaram e multiplique pelo orçado. O peso é a média da participação do grupo no '
+            f'faturamento de água (ou de esgoto) nos 3 meses anteriores (<b>{html.escape(refs)}</b>), o mesmo do Orçado por ciclo da '
+            'aba Diretas. Numa superintendência, a % é refeita só entre os grupos dela e o orçado é o dela. O Excel traz também a % '
+            'pelo volume e pelas economias. Linhas em destaque: grupos que já faturaram no mês.</p>'
+            '<div class="peso-ciclo-filtros">'
+            f'<label>Orçado <select class="peso-ciclo-sel" data-campo="fonte">{opc([(f, f) for f in fontes])}</select></label> '
+            f'<label>Superintendência <select class="peso-ciclo-sel" data-campo="sup">{opc([(s, _nome_sup(s)) for s in sups])}</select></label>'
+            '</div>' + "".join(blocos))
