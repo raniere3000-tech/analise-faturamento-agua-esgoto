@@ -1041,8 +1041,11 @@ td.proj-ok, .proj-pct.proj-ok { color:#166534; } td.proj-baixo { color:#C2560C; 
 
 /* Dados: peso de cada ciclo no orçado */
 .peso-ciclo-filtros { display:flex; flex-wrap:wrap; gap:8px 16px; margin:0 0 10px; font-size:13px; }
-.peso-ciclo-filtros select { min-height:32px; font-family:inherit; }
+.peso-ciclo-filtros select, .peso-ciclo-filtros input { min-height:32px; font-family:inherit; font-size:13px; }
+.peso-ciclo-filtros input { width:130px; padding:0 8px; font-variant-numeric:tabular-nums; }
+.peso-ciclo-filtros label { display:inline-flex; gap:6px; align-items:center; }
 .tabela-peso-ciclo { font-variant-numeric:tabular-nums; }
 .tabela-peso-ciclo td.num { text-align:right; white-space:nowrap; }
 .tabela-peso-ciclo tr.ciclo-faturado td { background:var(--tint); }
 .tabela-peso-ciclo tr.linha-total td { font-weight:700; }
+.tabela-peso-ciclo th:nth-child(-n+3), .tabela-peso-ciclo td:nth-child(-n+3) { white-space:nowrap; }

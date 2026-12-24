@@ -5654,3 +5654,30 @@ document.addEventListener('change', (e) => {
     caixa.querySelectorAll('.peso-ciclo-sel').forEach((s) => { v[s.dataset.campo] = s.value; });
     caixa.querySelectorAll('.peso-ciclo-bloco').forEach((b) => { b.hidden = !(b.dataset.fonte === v.fonte && b.dataset.sup === v.sup); });
 });
+// Projeção digitada: o faturamento de água / esgoto do mês repartido pela % de cada ciclo (e o acumulado até o ciclo)
+function pesoProjetar(caixa) {
+    const val = {};
+    caixa.querySelectorAll('.peso-proj').forEach((i) => { val[i.dataset.serv] = i.value.trim() === '' ? null : prevLer(i.value); });
+    const moeda = (v) => 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    caixa.querySelectorAll('.peso-ciclo-bloco').forEach((b) => {
+        const acum = { a: 0, e: 0 }, fat = { a: 0, e: 0 }, real = { a: 0, e: 0 }, falta = { a: 0, e: 0 };
+        b.querySelectorAll('tr[data-pa]').forEach((tr) => {
+            ['a', 'e'].forEach((s) => {
+                const p = parseFloat(tr.dataset['p' + s]) || 0, total = val[s];
+                acum[s] += p;
+                tr.querySelector('.proj-' + s).textContent = total == null ? '-' : moeda(p * total);
+                tr.querySelector('.proj-' + s + 'a').textContent = total == null ? '-' : moeda(acum[s] * total);
+                if (total == null) return;
+                if (tr.dataset.fat === '1') { fat[s] += p * total; real[s] += parseFloat(tr.dataset['r' + s]) || 0; } else falta[s] += p * total;
+            });
+        });
+        ['a', 'e'].forEach((s) => { const c = b.querySelector('.proj-t' + s); if (c) c.textContent = val[s] == null ? '-' : moeda(val[s]); });
+        const res = b.querySelector('.peso-proj-resumo');
+        const partes = [['a', 'água'], ['e', 'esgoto']].filter(([s]) => val[s] != null).map(([s, n]) =>
+            `${n}: grupos já faturados <b>${moeda(fat[s])}</b> (realizado ${moeda(real[s])}, diferença ${moeda(real[s] - fat[s])}); grupos que faltam <b>${moeda(falta[s])}</b>`);
+        if (res) { res.hidden = !partes.length; res.innerHTML = partes.length ? '<b>Projeção do valor digitado</b> — ' + partes.join('; ') + '.' : ''; }
+    });
+}
+document.addEventListener('input', (e) => {
+    const i = e.target.closest && e.target.closest('.peso-proj'); if (i) pesoProjetar(i.closest('.val-bloco'));
+});

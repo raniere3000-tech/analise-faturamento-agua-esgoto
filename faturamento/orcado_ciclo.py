@@ -245,25 +245,33 @@ def pesos_ciclo_html(ctx):
             if not len(df):
                 continue
             cab = ["Grupo", "Faturado no mês", "% Água", "% Água acumulado", "Orçado água do ciclo", "Orçado água acumulado",
-                   "% Esgoto", "% Esgoto acumulado", "Orçado esgoto do ciclo", "Orçado esgoto acumulado"]
+                   "% Esgoto", "% Esgoto acumulado", "Orçado esgoto do ciclo", "Orçado esgoto acumulado",
+                   "Projeção água do ciclo", "Projeção água acumulada", "Projeção esgoto do ciclo", "Projeção esgoto acumulada"]
             corpo = []
             for _, l in df.iterrows():
                 cls = ' class="ciclo-faturado"' if l["Faturado no mês"] == "Sim" else ""
+                cls += (f' data-pa="{l["% Água (faturamento)"]:.10f}" data-pe="{l["% Esgoto (faturamento)"]:.10f}"'
+                        f' data-fat="{1 if l["Faturado no mês"] == "Sim" else 0}"'
+                        f' data-ra="{l["Realizado Água"]:.2f}" data-re="{l["Realizado Esgoto"]:.2f}"')
                 corpo.append(f"<tr{cls}><td>{html.escape(str(l['Grupo']))}</td><td>{l['Faturado no mês']}</td>"
                              + "".join(f'<td class="num">{fn(l[c])}</td>' for fn, c in (
                                  (pct, "% Água (faturamento)"), (pct, "% Água acumulado"), (moeda, "Orçado Água do ciclo"),
                                  (moeda, "Orçado Água acumulado"), (pct, "% Esgoto (faturamento)"), (pct, "% Esgoto acumulado"),
-                                 (moeda, "Orçado Esgoto do ciclo"), (moeda, "Orçado Esgoto acumulado"))) + "</tr>")
+                                 (moeda, "Orçado Esgoto do ciclo"), (moeda, "Orçado Esgoto acumulado")))
+                             + '<td class="num proj-a">-</td><td class="num proj-aa">-</td>'
+                               '<td class="num proj-e">-</td><td class="num proj-ea">-</td></tr>')
             fat = df[df["Faturado no mês"] == "Sim"]
             pa, pe = fat["% Água (faturamento)"].sum(), fat["% Esgoto (faturamento)"].sum()
             oa = df["Orçado Água do ciclo"].sum()
             oe = df["Orçado Esgoto do ciclo"].sum()
             corpo.append(f'<tr class="linha-total"><td>Total</td><td>{len(fat)} de {len(df)} faturados</td>'
                          f'<td class="num">100,00%</td><td></td><td class="num">{moeda(oa)}</td><td></td>'
-                         f'<td class="num">100,00%</td><td></td><td class="num">{moeda(oe)}</td><td></td></tr>')
+                         f'<td class="num">100,00%</td><td></td><td class="num">{moeda(oe)}</td><td></td>'
+                         '<td class="num proj-ta">-</td><td></td><td class="num proj-te">-</td><td></td></tr>')
             resumo = (f'<p class="nota-secao"><b>Orçado parcial dos grupos já faturados em {html.escape(nome_mes(ctx.ref_atual))}</b>: '
                       f'água {pct(pa)} do orçado = <b>{moeda(pa * oa)}</b> (realizado {moeda(fat["Realizado Água"].sum())}); '
-                      f'esgoto {pct(pe)} = <b>{moeda(pe * oe)}</b> (realizado {moeda(fat["Realizado Esgoto"].sum())}).</p>')
+                      f'esgoto {pct(pe)} = <b>{moeda(pe * oe)}</b> (realizado {moeda(fat["Realizado Esgoto"].sum())}).</p>'
+                      '<p class="nota-secao peso-proj-resumo" hidden></p>')
             botao = botao_download_xlsx("Baixar tabela (Excel)", f"peso_ciclos_{''.join(c for c in f if c.isalnum())}_{sup}.xlsx",
                                         xlsx_bytes({"Peso por ciclo": df}))
             blocos.append(f'<div class="peso-ciclo-bloco" data-fonte="{e(f)}" data-sup="{e(sup)}"{"" if primeiro else " hidden"}>'
@@ -279,8 +287,13 @@ def pesos_ciclo_html(ctx):
             'some a % dos grupos que já faturaram e multiplique pelo orçado. O peso é a média da participação do grupo no '
             f'faturamento de água (ou de esgoto) nos 3 meses anteriores (<b>{html.escape(refs)}</b>), o mesmo do Orçado por ciclo da '
             'aba Diretas. Numa superintendência, a % é refeita só entre os grupos dela e o orçado é o dela. O Excel traz também a % '
-            'pelo volume e pelas economias. Linhas em destaque: grupos que já faturaram no mês.</p>'
+            'pelo volume e pelas economias. Linhas em destaque: grupos que já faturaram no mês. Para projetar outro valor, digite o '
+            'faturamento de água e/ou de esgoto do mês: as colunas Projeção repartem esse valor pela % de cada ciclo.</p>'
             '<div class="peso-ciclo-filtros">'
             f'<label>Orçado <select class="peso-ciclo-sel" data-campo="fonte">{opc([(f, f) for f in fontes])}</select></label> '
             f'<label>Superintendência <select class="peso-ciclo-sel" data-campo="sup">{opc([(s, _nome_sup(s)) for s in sups])}</select></label>'
+            '<label>Projetar faturamento de água R$ <input type="text" inputmode="decimal" class="peso-proj" data-serv="a" '
+            'placeholder="ex.: 9.500.000" aria-label="Faturamento de água para projetar por ciclo"></label>'
+            '<label>de esgoto R$ <input type="text" inputmode="decimal" class="peso-proj" data-serv="e" '
+            'placeholder="ex.: 500.000" aria-label="Faturamento de esgoto para projetar por ciclo"></label>'
             '</div>' + "".join(blocos))
