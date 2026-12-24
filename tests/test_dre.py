@@ -754,3 +754,18 @@ def test_dre_historico_soma_o_realizado_de_cada_mes(sessao):
     assert sum(c["v"]["dA"][i] for c in leste) == pytest.approx(dre.realizado(sessao.ctx, "LESTE")["dA"], abs=0.05)
     html_aba = open(sessao.caminho_html, encoding="utf-8").read()
     assert 'id="view-drehist"' in html_aba and 'id="dhDados"' in html_aba
+
+
+def test_peso_de_cada_ciclo_soma_100_e_fecha_no_orcado(sessao):
+    """Aba Dados: % de cada ciclo no orçado e orçado parcial acumulado (na superintendência, % refeita entre os grupos dela)."""
+    from faturamento.orcado_ciclo import pesos_ciclo_df
+    ctx = sessao.ctx
+    f = dre.fontes_rf(ctx)[0]
+    for sup in (dre.TODAS, "INTERIOR"):
+        df = pesos_ciclo_df(ctx, f, sup)
+        orc = dre.orcado(ctx, f, sup, ctx.ref_atual)
+        assert df["% Água (faturamento)"].sum() == pytest.approx(1.0) and df["% Esgoto acumulado"].iloc[-1] == pytest.approx(1.0)
+        assert df["Orçado Água acumulado"].iloc[-1] == pytest.approx(orc["dA"])
+        assert df["Orçado Água do ciclo"].sum() == pytest.approx(orc["dA"])
+    assert set(pesos_ciclo_df(ctx, f, "INTERIOR")["Superintendência"]) == {"INTERIOR"}
+    assert "Peso de cada ciclo no orçado" in open(sessao.caminho_html, encoding="utf-8").read()

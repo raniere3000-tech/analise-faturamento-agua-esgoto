@@ -5646,3 +5646,11 @@ function dhBaixar() {
     })));
     baixarPlanilha(['Econômico'].concat(cols.map((c) => c.rotulo)), linhas, 'DRE_historico_' + (sup === 'TODAS' ? 'todas' : sup));
 }
+
+// Aba Dados, peso de cada ciclo no orçado: Orçado × Superintendência escolhem a tabela mostrada
+document.addEventListener('change', (e) => {
+    const sel = e.target.closest && e.target.closest('.peso-ciclo-sel'); if (!sel) return;
+    const caixa = sel.closest('.val-bloco'), v = {};
+    caixa.querySelectorAll('.peso-ciclo-sel').forEach((s) => { v[s.dataset.campo] = s.value; });
+    caixa.querySelectorAll('.peso-ciclo-bloco').forEach((b) => { b.hidden = !(b.dataset.fonte === v.fonte && b.dataset.sup === v.sup); });
+});
