@@ -768,4 +768,6 @@ def test_peso_de_cada_ciclo_soma_100_e_fecha_no_orcado(sessao):
         assert df["Orçado Água acumulado"].iloc[-1] == pytest.approx(orc["dA"])
         assert df["Orçado Água do ciclo"].sum() == pytest.approx(orc["dA"])
     assert set(pesos_ciclo_df(ctx, f, "INTERIOR")["Superintendência"]) == {"INTERIOR"}
-    assert "Peso de cada ciclo no orçado" in open(sessao.caminho_html, encoding="utf-8").read()
+    pagina = open(sessao.caminho_html, encoding="utf-8").read()
+    assert "Peso de cada ciclo no orçado" in pagina
+    assert 'class="peso-proj" data-serv="a"' in pagina and "proj-aa" in pagina and "data-pa=" in pagina   # projeção digitada
